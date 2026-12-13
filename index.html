@@ -82,8 +82,8 @@ dialog{margin:auto 0 0;max-width:100%;border-radius:20px 20px 0 0;padding:18px}
 </style></head><body>
 <header><div class="wrap"><div class="flex top">
 <span class="logo">✓</span><h1>todo管理</h1><span id="sync" role="status">同期中…</span>
-<input id="search" type="search" placeholder="タスクを検索" aria-label="タスクを検索">
-<div class="views"><button id="list">締切一覧</button><button id="board">ボード</button><button id="archive">アーカイブ</button><button id="chat">改善💬</button></div>
+<input id="search" type="search" placeholder="検索" aria-label="検索">
+<div class="views"><button id="list">todo</button><button id="board">ボード</button><button id="chat">改善💬</button></div>
 </div><nav></nav></div></header>
 <main></main><button id="fab" aria-label="タスクを追加">＋</button>
 <dialog><form>
@@ -234,11 +234,12 @@ function renderChat(){
 }
 function render(){
   const scroll=main.scrollLeft;
-  for(const v of ['board','list','archive','chat'])$('#'+v).classList.toggle('active',view===v);
+  for(const v of ['board','list','chat'])$('#'+v).classList.toggle('active',view===v||(v==='list'&&view==='archive'));
   $('nav').hidden=$('#search').hidden=view==='chat'; $('#fab').hidden=view==='chat'||view==='archive';
   if(view==='chat')return renderChat();
   const filters=['すべて','仕事','プラべ',...data.categories.map(c=>c.name)];
-  $('nav').innerHTML=filters.map(v=>'<button data-v="'+esc(v)+'" class="'+(filter===v?'active':'')+'">'+esc(label(v))+'</button>').join('');
+  $('nav').innerHTML=filters.map(v=>'<button data-v="'+esc(v)+'" class="'+(filter===v&&view!=='archive'?'active':'')+'">'+esc(label(v))+'</button>').join('')
+    +'<button data-archive="1" class="'+(view==='archive'?'active':'')+'">アーカイブ</button>';
   const q=$('#search').value.trim().toLowerCase();
   const tasks=data.tasks.filter(t=>(filter==='すべて'||filter===t.category||filter===category(t.category)?.group)
     && [t.title,t.memo,t.checklist,t.category].join(' ').toLowerCase().includes(q));
@@ -364,9 +365,9 @@ main.onclick=e=>{
   else edit(data.tasks.find(t=>t.id===id));
 };
 main.onkeydown=e=>{if(e.key==='Enter'&&e.target.dataset.id)e.target.click()};
-$('nav').onclick=e=>{if(e.target.matches('button')){filter=e.target.dataset.v;render()}};
+$('nav').onclick=e=>{if(!e.target.matches('button'))return;if(e.target.dataset.archive){view='archive';filter='すべて'}else{filter=e.target.dataset.v;if(view==='archive')view='list'}render()};
 $('#search').oninput=render;
-for(const v of ['board','list','archive','chat'])$('#'+v).onclick=()=>{view=v;render();scrollTo(0,0)};
+for(const v of ['board','list','chat'])$('#'+v).onclick=()=>{view=v;render();scrollTo(0,0)};
 window.addEventListener('focus',refresh);
 document.addEventListener('visibilitychange',refresh);
 window.addEventListener('online',refresh);

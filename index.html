@@ -61,11 +61,24 @@ section{flex:0 0 89%;scroll-snap-align:start}
 .row input{grid-row:span 2}.row strong{grid-column:2/4}.tag{justify-self:start}
 dialog{margin:auto 0 0;max-width:100%;border-radius:20px 20px 0 0;padding:18px}
 }
+.views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.views button{flex:1 0 auto}
+.daily{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:14px 16px;margin-bottom:14px}
+.daily .head{display:flex;align-items:center;gap:8px;margin-bottom:6px}.daily .head strong{font-size:16px;margin:0}
+.daily h3{font-size:12px;color:var(--muted);margin:12px 0 4px;font-weight:600}
+.daily label.chk{display:flex;align-items:center;gap:12px;padding:8px 4px;border-radius:9px;cursor:pointer;grid-template-columns:none}
+.daily label.chk.done span{color:var(--muted);text-decoration:line-through}
+.daily input[type=checkbox],.row input[type=checkbox]{min-height:0}.daily label.chk{padding:6px 4px}
+.dots{display:flex;gap:5px;margin-top:10px;flex-wrap:wrap}.dots i{width:22px;height:22px;border-radius:6px;background:var(--lane);font:10px/22px system-ui;font-style:normal;text-align:center;color:var(--muted)}
+.dots i.full{background:var(--accent);color:#fff}.dots i.part{background:color-mix(in srgb,var(--accent) 35%,var(--panel));color:var(--ink)}
+.row.donerow strong{color:var(--muted);text-decoration:line-through}
+.chat{max-width:720px}.bubble{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:0 0 6px auto;max-width:88%;white-space:pre-wrap}
+.bubble.me{background:color-mix(in srgb,var(--accent) 14%,var(--panel))}.bubble.bot{margin:0 auto 16px 0}
+.meta{font-size:11px;color:var(--muted);text-align:right;margin-bottom:14px}.chatbox{display:grid;gap:8px;position:sticky;bottom:0;background:var(--bg);padding:10px 0}
 </style></head><body>
 <header><div class="wrap"><div class="flex top">
 <span class="logo">✓</span><h1>todo管理</h1><span id="sync" role="status">同期中…</span>
 <input id="search" type="search" placeholder="タスクを検索" aria-label="タスクを検索">
-<div class="views"><button id="board">ボード</button><button id="list">締切一覧</button></div>
+<div class="views"><button id="list">締切一覧</button><button id="board">ボード</button><button id="archive">アーカイブ</button><button id="chat">改善💬</button></div>
 </div><nav></nav></div></header>
 <main></main><button id="fab" aria-label="タスクを追加">＋</button>
 <dialog><form>
@@ -73,6 +86,7 @@ dialog{margin:auto 0 0;max-width:100%;border-radius:20px 20px 0 0;padding:18px}
 <label>タスク<input name="title" required autofocus></label>
 <div class="flex"><label>分野<select name="category"></select></label><label>ステータス<select name="status"></select></label></div>
 <div class="flex"><label>締切<input type="date" name="due"></label><button type="button" id="clear">解除</button></div>
+<label style="display:flex;align-items:center;gap:10px"><input type="checkbox" name="repeatDaily">毎日くり返す（チェックは毎日リセット）</label>
 <div>チェックリスト<div id="items"></div><button type="button" id="append">＋ 項目を追加</button></div>
 <label>メモ<textarea rows="3" name="memo"></textarea></label><div id="links"></div>
 <div class="flex"><button type="button" id="remove" style="color:#dc4659">削除</button><button class="primary" style="margin-left:auto">保存</button></div>
@@ -82,7 +96,7 @@ dialog{margin:auto 0 0;max-width:100%;border-radius:20px 20px 0 0;padding:18px}
 const $=s=>document.querySelector(s), states=['未着手','進行中','完了'], main=$('main'), modal=$('dialog'), form=$('form'), f=form.elements;
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 const day=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(new Date());
-let data={tasks:[],categories:[]}, filter='すべて', list=innerWidth<768, saving=false, reading=false, epoch=0, dragging=false, editing, timer;
+let data={tasks:[],categories:[]}, filter='すべて', view=innerWidth<768?'list':'board', saving=false, reading=false, epoch=0, dragging=false, editing, timer;
 if(location.protocol==='file:'){
   const db={categories:[{name:'企画',group:'仕事',color:'#8872ef'},{name:'暮らし',group:'プラべ',color:'#12af8a'}],
     tasks:['新サービスの企画書をまとめる','洗濯機の修理を予約','週次ミーティングの準備','旅行の宿を探す','見積書を送る'].map((title,i)=>({
@@ -132,7 +146,7 @@ async function refresh(){
   try{
     const next=await rpc('getData');
     if(ticket!==epoch||dragging)return;
-    if(!main.querySelector('form')&&next.version!==data.version){data=next; render()}
+    if(next.version!==data.version){data=next; if(!main.querySelector('form')&&!modal.open)render()}
     $('#sync').textContent='✓ 同期済み';
   }catch(e){if(ticket===epoch)$('#sync').textContent='オフライン'}
   finally{reading=false}
@@ -168,25 +182,78 @@ function badge(t){
 }
 function card(t){
   const items=parse(t.checklist);
-  const progress=items.length?'☑ '+items.filter(i=>i.done).length+' / '+items.length:'';
+  const checked=todayChecks(t);
+  const progress=isDaily(t)?'今日 '+items.filter(i=>checked.includes(i.text)).length+' / '+items.length:items.length?'☑ '+items.filter(i=>i.done).length+' / '+items.length:'';
   return '<article tabindex="0" data-id="'+esc(t.id)+'">'+tag(t.category)+'<strong>'+esc(t.title)+'</strong><div class="bottom">'+badge(t)+'<span>'+progress+'</span></div></article>';
+}
+const isDaily=t=>t.repeat==='毎日';
+const todayChecks=t=>((data.daily||{})[data.today||day()]||{})[t.id]||[];
+function dailyBlock(t){
+  const items=parse(t.checklist), checked=todayChecks(t);
+  const groups={};
+  items.forEach(i=>{const m=i.text.match(/^\[(.+?)\]\s*(.*)$/);const g=m?m[1]:'';(groups[g]=groups[g]||[]).push({key:i.text,name:m?m[2]:i.text})});
+  const main1=items.filter(i=>/^\[1軍\]/.test(i.text));
+  const dots=[...Array(7)].map((_,k)=>{
+    const d=new Date(Date.parse((data.today||day())+'T00:00:00+09:00')-(6-k)*86400000);
+    const ds=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(d);
+    const got=((data.daily||{})[ds]||{})[t.id]||[];
+    const base=main1.length?main1:items, n=base.filter(i=>got.includes(i.text)).length;
+    return '<i class="'+(n&&n===base.length?'full':n?'part':'')+'" title="'+ds+'">'+Number(ds.slice(8))+'</i>';
+  }).join('');
+  return '<div class="daily" data-daily="'+esc(t.id)+'"><div class="head"><strong>'+esc(t.title)+'</strong>'+tag(t.category)+
+    '<small style="margin-left:auto">今日 '+items.filter(i=>checked.includes(i.text)).length+' / '+items.length+'</small><button type="button" class="editdaily" aria-label="編集">✎</button></div>'+
+    Object.entries(groups).map(([g,list])=>(g?'<h3>'+esc(g)+(g==='1軍'?'（マスト）':g==='2軍'?'（任意）':'')+'</h3>':'')+list.map(i=>{
+      const on=checked.includes(i.key);
+      return '<label class="chk'+(on?' done':'')+'"><input type="checkbox" data-item="'+esc(i.key)+'"'+(on?' checked':'')+'><span>'+esc(i.name)+'</span></label>';
+    }).join('')).join('')+'<div class="dots" aria-label="直近7日（1軍）">'+dots+'</div></div>';
+}
+async function toggleDaily(id,item,done){
+  epoch++;
+  const d=data.today||day(); data.daily=data.daily||{}; const day0=data.daily[d]=data.daily[d]||{};
+  const list=day0[id]=(day0[id]||[]).filter(x=>x!==item); if(done)list.push(item);
+  render();
+  try{data=await rpc('toggleDaily',id,item,done);$('#sync').textContent='✓ 同期済み'}
+  catch(e){toast('保存できませんでした。'+e.message);refresh()}
+}
+function renderChat(){
+  main.className='list chat';
+  const reqs=(data.requests||[]).slice().reverse();
+  main.innerHTML='<h2>アプリの改善リクエスト</h2><p><small>ここに書いた要望はClaude（T3）が自動で読み取り、アプリを改善して返信します（目安：1時間以内）。</small></p>'+
+    '<form class="chatbox" id="reqForm"><textarea name="text" rows="3" placeholder="例：締切が今日のタスクを一番上に出して" required></textarea><button class="primary">送信</button></form>'+
+    reqs.map(r=>'<div class="bubble me">'+esc(r.text)+'</div><div class="meta">'+esc(r.at)+' ・ '+esc(r.status)+'</div>'+(r.reply?'<div class="bubble bot">'+esc(r.reply)+'</div>':'')).join('');
+  $('#reqForm').onsubmit=async e=>{
+    e.preventDefault();const text=e.target.text.value.trim();if(!text)return;
+    e.target.querySelector('button').disabled=true;
+    try{data=await rpc('addRequest',text);toast('送信しました');render()}catch(err){toast('送信できませんでした。'+err.message);e.target.querySelector('button').disabled=false}
+  };
 }
 function render(){
   const scroll=main.scrollLeft;
-  $('#board').classList.toggle('active',!list); $('#list').classList.toggle('active',list);
+  for(const v of ['board','list','archive','chat'])$('#'+v).classList.toggle('active',view===v);
+  $('nav').hidden=$('#search').hidden=view==='chat'; $('#fab').hidden=view==='chat'||view==='archive';
+  if(view==='chat')return renderChat();
   const filters=['すべて','仕事','プラべ',...data.categories.map(c=>c.name)];
   $('nav').innerHTML=filters.map(v=>'<button data-v="'+esc(v)+'" class="'+(filter===v?'active':'')+'">'+esc(label(v))+'</button>').join('');
   const q=$('#search').value.trim().toLowerCase();
   const tasks=data.tasks.filter(t=>(filter==='すべて'||filter===t.category||filter===category(t.category)?.group)
     && [t.title,t.memo,t.checklist,t.category].join(' ').toLowerCase().includes(q));
-  main.className=list?'list':'board';
-  if(list){
-    const open=tasks.filter(t=>t.status!=='完了').sort((a,b)=>(a.due||'z').localeCompare(b.due||'z'));
-    main.innerHTML=['締切順','締切未設定'].map((title,i)=>{
+  main.className=view==='board'?'board':'list';
+  const row=t=>'<div tabindex="0" class="row'+(t.status==='完了'?' donerow':'')+'" data-id="'+esc(t.id)+'"><input type="checkbox" aria-label="'+(t.status==='完了'?'未完了に戻す':'完了にする')+'"'+(t.status==='完了'?' checked':'')+'><strong>'+esc(t.title)+'</strong>'+tag(t.category)+badge(t)+'</div>';
+  if(view==='archive'){
+    const done=tasks.filter(t=>t.status==='完了'&&!isDaily(t)).sort((a,b)=>String(b.updated).localeCompare(String(a.updated)));
+    main.innerHTML='<h2>完了したタスク <small>'+done.length+'</small></h2>'+(done.map(row).join('')||'<p>完了したタスクはありません</p>')+'<p><small>チェックを外すと未着手に戻ります</small></p>';
+    return;
+  }
+  if(view==='list'){
+    const daily=tasks.filter(isDaily);
+    const open=tasks.filter(t=>t.status!=='完了'&&!isDaily(t)).sort((a,b)=>(a.due||'z').localeCompare(b.due||'z'));
+    const done=q?tasks.filter(t=>t.status==='完了'&&!isDaily(t)):[];
+    main.innerHTML=(daily.length?'<h2>毎日 <small>'+daily.length+'</small></h2>'+daily.map(dailyBlock).join(''):'')+
+      ['締切順','締切未設定'].map((title,i)=>{
       const rows=open.filter(t=>Boolean(t.due)===!i);
-      return rows.length?'<h2>'+title+' <small>'+rows.length+'</small></h2>'+rows.map(t=>
-        '<div tabindex="0" class="row" data-id="'+esc(t.id)+'"><input type="checkbox" aria-label="完了にする"><strong>'+esc(t.title)+'</strong>'+tag(t.category)+badge(t)+'</div>').join(''):'';
-    }).join('')||'<p>未完了のタスクはありません</p>';
+      return rows.length?'<h2>'+title+' <small>'+rows.length+'</small></h2>'+rows.map(row).join(''):'';
+    }).join('')+(done.length?'<h2>完了（アーカイブ） <small>'+done.length+'</small></h2>'+done.map(row).join(''):'')
+      ||'<p>'+(q?'見つかりませんでした':'未完了のタスクはありません')+'</p>';
     return;
   }
   main.innerHTML=states.map((s,i)=>{
@@ -229,12 +296,14 @@ function edit(task,status=states[0]){
   f.status.replaceChildren(...states.map(v=>new Option(v,v)));
   f.category.value=selected; f.status.value=task?.status??status;
   for(const k of ['title','due','memo'])f[k].value=task?.[k]||'';
+  f.repeatDaily.checked=task?.repeat==='毎日';
   $('#items').replaceChildren(); parse(task?.checklist||'').forEach(addItem);
   links();modal.showModal();modal.scrollTop=0;
 }
 form.onsubmit=e=>{
   e.preventDefault();
   const patch=Object.fromEntries(new FormData(form));
+  patch.repeat=f.repeatDaily.checked?'毎日':''; delete patch.repeatDaily;
   patch.title=patch.title.trim();if(!patch.title)return f.title.focus();
   patch.checklist=[...document.querySelectorAll('.item')].map(row=>{
     const v=row.children[1].value.trim();
@@ -274,16 +343,22 @@ main.onclick=e=>{
     };
     button.replaceWith(quick);quick.elements[0].focus();return;
   }
+  const dailyEl=e.target.closest('[data-daily]');
+  if(dailyEl){
+    const t=data.tasks.find(t=>t.id===dailyEl.dataset.daily);
+    if(e.target.closest('.editdaily'))return edit(t);
+    if(e.target.matches('input[data-item]'))toggleDaily(t.id,e.target.dataset.item,e.target.checked);
+    return;
+  }
   const id=e.target.closest('[data-id]')?.dataset.id;
   if(!id)return;
-  if(e.target.matches('input'))write('updateTask',id,{status:'完了'});
+  if(e.target.matches('input')){const t=data.tasks.find(t=>t.id===id);write('updateTask',id,{status:t.status==='完了'?'未着手':'完了'});return}
   else edit(data.tasks.find(t=>t.id===id));
 };
 main.onkeydown=e=>{if(e.key==='Enter'&&e.target.dataset.id)e.target.click()};
 $('nav').onclick=e=>{if(e.target.matches('button')){filter=e.target.dataset.v;render()}};
 $('#search').oninput=render;
-$('#board').onclick=()=>{list=false;render()};
-$('#list').onclick=()=>{list=true;render()};
+for(const v of ['board','list','archive','chat'])$('#'+v).onclick=()=>{view=v;render();scrollTo(0,0)};
 window.addEventListener('focus',refresh);
 document.addEventListener('visibilitychange',refresh);
 window.addEventListener('online',refresh);

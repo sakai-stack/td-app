@@ -293,7 +293,7 @@ function renderChat(){
   $('#reqForm').onsubmit=async e=>{
     e.preventDefault();const text=e.target.text.value.trim();if(!text)return;
     const btn=e.target.querySelector('button');btn.disabled=true;btn.textContent='送信中…';
-    try{data=await rpc('addRequest',text);e.target.text.value='';toast('✅ 送信しました。受付済みになり、Claudeが対応を始めます');renderReqs()}
+    try{data=await rpc('addRequest',text);e.target.text.value='';toast('✅ 送信しました。受付済みになり、Claudeが対応を始めます');renderReqs();watchRequests()}
     catch(err){toast('送信できませんでした。'+err.message)}
     finally{btn.disabled=false;btn.textContent='送信'}
   };
@@ -304,7 +304,7 @@ function renderSheet(){
   const tasks=data.tasks.slice().sort((a,b)=>a.order-b.order);
   const link=data.sheetUrl?'<a class="primary" href="'+esc(data.sheetUrl)+'" target="_blank" rel="noopener noreferrer">Googleスプレッドシートで開く ↗</a>':'<small>（スプシのリンクは次の同期で出ます）</small>';
   main.innerHTML='<h2>スプレッドシート（タスク） <small>'+tasks.length+'件</small></h2>'+
-    '<p class="flex" style="flex-wrap:wrap"><small style="flex:1;min-width:200px">アプリとスプシは自動で同期しています。ここではスプシの中身をそのまま一覧で見られます（行をタップで編集）。</small>'+link+'</p>'+
+    '<p class="flex" style="flex-wrap:wrap"><small style="flex:1;min-width:200px">アプリで変えた内容はすぐスプシに保存されます。スプシを直接変えた分は、アプリを開いた時・戻った時に取り込みます。ここではスプシの中身をそのまま一覧で見られます（行をタップで編集）。</small>'+link+'</p>'+
     '<div class="sheetwrap"><table class="sheet"><thead><tr><th>タスク</th><th>分野</th><th>ステータス</th><th>締切</th><th>繰り返し</th><th>メモ</th><th>作成日</th><th>更新日</th></tr></thead><tbody>'+
     tasks.map(t=>'<tr data-id="'+esc(t.id)+'"><td>'+esc(t.title)+'</td><td>'+esc(t.category)+'</td><td>'+esc(t.status)+'</td><td>'+esc(t.due)+'</td><td>'+esc(t.repeat||'')+'</td><td class="memo">'+esc(t.memo)+'</td><td>'+esc(t.created)+'</td><td>'+esc(t.updated)+'</td></tr>').join('')+
     '</tbody></table></div>';
@@ -472,6 +472,19 @@ window.addEventListener('offline',()=>$('#sync').textContent='オフライン');
 try{const c=JSON.parse(store.get('td.data'));if(c&&c.tasks){data=c;$('#sync').textContent='更新確認中…';checkRequests()}}catch(e){}
 if(location.protocol!=='file:'&&(!API||!KEY)){main.innerHTML='<div id="setup"><b>接続設定がありません</b><p>LINEで送った設定用URLをここに貼り付けてください。</p><form id="setupForm" style="display:grid;gap:10px"><input name="u" placeholder="https://sakai-stack.github.io/td-app/#k=…" required><button class="primary">設定する</button></form></div>';
   $('#setupForm').onsubmit=e=>{e.preventDefault();const h=new URLSearchParams((e.target.u.value.split('#')[1]||''));if(h.get('k')&&h.get('u')){store.set('td.k',h.get('k'));store.set('td.u',h.get('u'));location.reload()}else toast('URLが正しくありません')}}
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
-if(location.protocol==='file:'||(API&&KEY)){render();refresh();setInterval(refresh,12000)}
+if('serviceWorker' in navigator&&location.protocol==='https:'){
+  // 新しい画面が公開されたら、開いた時に自動で切り替える（1回だけ再読み込み）
+  const had=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!sessionStorage.getItem('td.reloaded')){try{sessionStorage.setItem('td.reloaded','1')}catch(e){}location.reload()}});
+  navigator.serviceWorker.register('sw.js').then(r=>{r.update();document.addEventListener('visibilitychange',()=>{if(!document.hidden)r.update()})}).catch(()=>{});
+}
+// 同期のタイミング：開いた時・アプリに戻った時・アプリで操作した時（定期的な読み込みはしない）。
+// 改善リクエストが「受付／対応中」の間だけ、返信を待つために状況を確認する。
+let watchTimer;
+function watchRequests(){
+  const pending=(data.requests||[]).some(r=>r.status==='受付'||r.status==='対応中');
+  if(pending&&!watchTimer)watchTimer=setInterval(()=>{refresh();watchRequests()},20000);
+  if(!pending&&watchTimer){clearInterval(watchTimer);watchTimer=null}
+}
+if(location.protocol==='file:'||(API&&KEY)){render();refresh().then(watchRequests)}
 </script></body></html>

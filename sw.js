@@ -1,7 +1,12 @@
-// アプリの画面ファイルを端末に保存して、起動を一瞬にする（データは別途API）
-const CACHE = 'td-v10';
+// アプリの画面ファイルを端末に保存して、オフラインでも開けるようにする（データは別途API）
+const CACHE = 'td-v11';
 const FILES = ['./', 'index.html', 'sortable.min.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'favicon-32.png', 'favicon-64.png', 'app-192.png', 'app-512.png'];
-self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
+// ブラウザの一時保存を飛ばして、必ずサーバーの最新版を保存する
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(FILES.map(f =>
+    fetch(f, {cache: 'reload'}).then(r => { if (r.ok) return c.put(f, r); })))));
+  self.skipWaiting();
+});
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))));
   self.clients.claim();
@@ -9,9 +14,17 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  // まず保存済みの画面を即表示し、裏で最新版に更新する
+  const page = e.request.mode === 'navigate' || /\/(index\.html)?$/.test(url.pathname);
   e.respondWith(caches.open(CACHE).then(async c => {
     const hit = await c.match(e.request, {ignoreSearch: true});
+    if (page) {
+      // 画面本体は「まず最新版を取りに行く」。電波が無いときだけ保存版を出す
+      try {
+        const r = await fetch(url.href, {cache: 'no-cache', credentials: 'same-origin'});
+        if (r.ok) c.put(e.request, r.clone());
+        return r;
+      } catch (err) { return hit || Response.error(); }
+    }
     const net = fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; }).catch(() => hit);
     return hit || net;
   }));

@@ -1,5 +1,5 @@
 // アプリの画面ファイルを端末に保存して、オフラインでも開けるようにする（データは別途API）
-const CACHE = 'td-v11';
+const CACHE = 'td-v12';
 const FILES = ['./', 'index.html', 'sortable.min.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'favicon-32.png', 'favicon-64.png', 'app-192.png', 'app-512.png'];
 // ブラウザの一時保存を飛ばして、必ずサーバーの最新版を保存する
 self.addEventListener('install', e => {

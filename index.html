@@ -249,6 +249,8 @@ function render(){
     ?'<div tabindex="0" class="row donerow" data-id="'+esc(t.id)+'"><button type="button" class="donechk" aria-label="未完了に戻す">✓</button><strong>'+esc(t.title)+'</strong>'+tag(t.category)+'<span class="badge">完了 '+esc(String(t.updated).slice(5).replace('-','/'))+'</span></div>'
     :'<div tabindex="0" class="row" data-id="'+esc(t.id)+'"><input type="checkbox" aria-label="完了にする"><strong>'+esc(t.title)+'</strong>'+tag(t.category)+badge(t)+'</div>';
   const byUpdated=(a,b)=>String(b.updated).localeCompare(String(a.updated));
+  // 期限ありが上・期限が近い順、同じ期限/期限なしは並び順（新しいものほど上）
+  const byDue=(a,b)=>(a.due||'z').localeCompare(b.due||'z')||a.order-b.order;
   if(view==='archive'){
     const done=tasks.filter(t=>t.status==='完了'&&!isDaily(t)).sort(byUpdated);
     main.innerHTML='<h2>完了したタスク <small>'+done.length+'</small></h2>'+(done.map(row).join('')||'<p>完了したタスクはありません</p>')+'<p><small>緑のチェックをタップすると未着手に戻ります</small></p>';
@@ -256,7 +258,7 @@ function render(){
   }
   if(view==='list'){
     const daily=tasks.filter(isDaily);
-    const open=tasks.filter(t=>t.status!=='完了'&&!isDaily(t)).sort((a,b)=>(a.due||'z').localeCompare(b.due||'z')||a.order-b.order);
+    const open=tasks.filter(t=>t.status!=='完了'&&!isDaily(t)).sort(byDue);
     const done=tasks.filter(t=>t.status==='完了'&&!isDaily(t)).sort(byUpdated);
     main.innerHTML=(daily.length?'<h2>毎日 <small>'+daily.length+'</small></h2>'+daily.map(dailyBlock).join(''):'')+
       ['締切順','締切未設定'].map((title,i)=>{
@@ -280,7 +282,7 @@ function render(){
     return;
   }
   main.innerHTML=states.map((s,i)=>{
-    const rows=tasks.filter(t=>t.status===s).sort((a,b)=>a.order-b.order);
+    const rows=tasks.filter(t=>t.status===s).sort(byDue);
     return '<section><h2 style="--dot:'+['#909ab2','#6171f2','#19b68c'][i]+'">'+s+' <small>'+rows.length+'</small></h2><div class="cards" data-status="'+s+'">'+rows.map(card).join('')+'</div><button class="add">＋ タスクを追加</button></section>';
   }).join('');
   main.scrollLeft=scroll;
@@ -296,6 +298,8 @@ function render(){
     }
   }));
 }
+// 新しいタスクは一番上（並び順を最小より小さく。0は読み込み時に無視されるので避ける）
+function topOrder(){const o=data.tasks.reduce((m,t)=>Math.min(m,Number(t.order)||0),1)-1;return o===0?-1:o}
 function addItem({text='',done=false}={}){
   const row=document.createElement('div');row.className='item';
   row.innerHTML='<input type="checkbox" aria-label="チェック"><input type="text" aria-label="項目"><button type="button" aria-label="項目を削除">✕</button>';
@@ -338,7 +342,7 @@ form.onsubmit=e=>{
     if(!data.tasks.some(t=>t.id===editing.id))return toast('このタスクは削除されました');
     if(Object.keys(diff).length)write('updateTask',editing.id,diff);
   }else{
-    patch.order=data.tasks.reduce((m,t)=>Math.max(m,t.order),0)+1;
+    patch.order=topOrder();
     write('createTask',null,patch);
   }
 };
@@ -362,7 +366,7 @@ main.onclick=e=>{
     quick.onsubmit=event=>{
       event.preventDefault();
       const title=quick.elements[0].value.trim();
-      if(title)write('createTask',null,{title,status,category:select.value,due:'',checklist:'',memo:'',order:data.tasks.reduce((m,t)=>Math.max(m,t.order),0)+1});
+      if(title)write('createTask',null,{title,status,category:select.value,due:'',checklist:'',memo:'',order:topOrder()});
     };
     button.replaceWith(quick);quick.elements[0].focus();return;
   }

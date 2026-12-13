@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png"><link rel="icon" type="image/png" sizes="64x64" href="favicon-64.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="todo管理"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#5046cf"><title>todo管理</title>
@@ -72,8 +72,9 @@ dialog{margin:auto 0 0;max-width:100%;border-radius:20px 20px 0 0;padding:18px}
 .dots i.full{background:var(--accent);color:#fff}.dots i.part{background:color-mix(in srgb,var(--accent) 35%,var(--panel));color:var(--ink)}
 .row.donerow,article.donecard{background:var(--lane);opacity:.6;box-shadow:none}
 .row.donerow strong,article.donecard strong{color:var(--muted);text-decoration:line-through}
-.donechk{padding:0;min-height:0!important;width:26px;height:26px;border-radius:50%;background:#2fa65a!important;color:#fff!important;font-size:15px;font-weight:700;line-height:26px;text-align:center;grid-row:span 2;align-self:center}
-.row input[type=checkbox]{appearance:none;-webkit-appearance:none;width:26px;height:26px;border:2px solid #9aa1b4;border-radius:50%;background:transparent;align-self:center;margin:0}
+.donechk{padding:0!important;min-height:0!important;box-sizing:border-box;width:22px;height:22px;aspect-ratio:1;justify-self:center;border-radius:50%;background:#2fa65a!important;color:#fff!important;font-size:15px;font-weight:700;line-height:22px;font-size:13px;text-align:center;grid-row:span 2;align-self:center}
+.row input[type=checkbox]{appearance:none;-webkit-appearance:none;box-sizing:border-box;width:22px!important;height:22px!important;min-height:22px!important;max-height:22px;aspect-ratio:1;padding:0!important;flex:none;border:2px solid #9aa1b4;border-radius:50%;background:transparent;align-self:center;justify-self:center;margin:0}
+.rows .row{touch-action:pan-y}.sortable-ghost{opacity:.35}.sortable-chosen{box-shadow:0 8px 24px #1b1f3b33}
 .row.donerow{opacity:1;background:var(--lane);border-color:transparent}.row.donerow strong,.row.donerow .tag,.row.donerow .badge{opacity:.55}
 .donehead{display:flex;align-items:center;font-size:13px;color:var(--muted);font-weight:600;margin:22px 6px 10px}
 .chat{max-width:720px}.bubble{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:0 0 6px auto;max-width:88%;white-space:pre-wrap}
@@ -255,14 +256,27 @@ function render(){
   }
   if(view==='list'){
     const daily=tasks.filter(isDaily);
-    const open=tasks.filter(t=>t.status!=='完了'&&!isDaily(t)).sort((a,b)=>(a.due||'z').localeCompare(b.due||'z'));
+    const open=tasks.filter(t=>t.status!=='完了'&&!isDaily(t)).sort((a,b)=>(a.due||'z').localeCompare(b.due||'z')||a.order-b.order);
     const done=tasks.filter(t=>t.status==='完了'&&!isDaily(t)).sort(byUpdated);
     main.innerHTML=(daily.length?'<h2>毎日 <small>'+daily.length+'</small></h2>'+daily.map(dailyBlock).join(''):'')+
       ['締切順','締切未設定'].map((title,i)=>{
       const rows=open.filter(t=>Boolean(t.due)===!i);
-      return rows.length?'<h2>'+title+' <small>'+rows.length+'</small></h2>'+rows.map(row).join(''):'';
+      return rows.length?'<h2>'+title+' <small>'+rows.length+'</small></h2><div class="rows">'+rows.map(row).join('')+'</div>':'';
     }).join('')+(done.length?'<div class="donehead">完了タスク&nbsp;<small>'+done.length+'</small></div>'+done.map(row).join(''):'')
       ||'<p>'+(q?'見つかりませんでした':'未完了のタスクはありません')+'</p>';
+    // 指で長押し→ドラッグで並べ替え（同じ見出しの中で）
+    if(window.Sortable&&!saving)document.querySelectorAll('.rows').forEach(el=>new Sortable(el,{
+      animation:160,delay:250,delayOnTouchOnly:true,touchStartThreshold:6,filter:'input,.donechk',preventOnFilter:false,
+      onStart(){dragging=true;epoch++},
+      onEnd({item}){
+        dragging=false;
+        const orderOf=node=>data.tasks.find(t=>t.id===node?.dataset.id)?.order;
+        const a=orderOf(item.previousElementSibling),b=orderOf(item.nextElementSibling);
+        const order=a==null?(b??2)-1:b==null?a+1:(a+b)/2;
+        const t=data.tasks.find(t=>t.id===item.dataset.id);
+        if(t&&order!==t.order)write('moveTask',t.id,{status:t.status,order});else render();
+      }
+    }));
     return;
   }
   main.innerHTML=states.map((s,i)=>{

@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="todo管理"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#5046cf"><title>todo管理</title>
+<style>
+:root{color-scheme:light;--bg:#f6f7fb;--panel:white;--lane:#ebeef5;--ink:#202842;--muted:#68718a;--line:#dee2ed;--accent:#5347cf}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#141620;--panel:#242838;--lane:#1c202e;--ink:#eff1ff;--muted:#abb3cf;--line:#363c50;--accent:#7667eb}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,sans-serif}
+header{background:var(--panel);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
+#setup{max-width:520px;margin:40px auto;padding:24px;background:var(--panel);border-radius:16px}
+.wrap,main{max-width:1480px;margin:auto;padding:22px 4vw}
+.flex,nav,.row,.bottom,.item{display:flex;align-items:center;gap:10px}
+h1{font-size:21px;letter-spacing:.03em;margin:0;white-space:nowrap}
+.logo,.active,#fab,.primary{background:var(--accent);color:white}
+.logo{display:grid;place-items:center;border-radius:11px;font-size:21px;width:36px;height:36px}
+#sync{color:var(--muted);font-size:12px;margin-right:auto}
+button,input,textarea,select{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:10px;padding:9px 13px;min-width:0}
+button{cursor:pointer;border-color:transparent;white-space:nowrap}
+button:hover{background-color:color-mix(in srgb,var(--accent) 13%,var(--panel));color:var(--ink)}
+nav{overflow:auto;padding-top:20px;gap:6px;scrollbar-width:none}
+nav button{border-radius:30px;background:var(--bg);padding:7px 15px;flex:none}
+.views{background:var(--lane);border-radius:12px;padding:4px;display:flex}
+.views button{padding:7px 17px}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}
+section{padding:12px;background:var(--lane);border-radius:18px}
+h2{font-size:15px;margin:6px 6px 15px;display:flex;align-items:center;gap:9px}
+h2:before,.tag:before{content:'';display:inline-block;background:var(--dot);border-radius:50%;width:9px;height:9px}
+small,.bottom,.add{color:var(--muted)}
+.cards{min-height:50px}
+article,.row{background:var(--panel);border:1px solid var(--line);padding:17px;border-radius:13px;margin-bottom:10px;cursor:pointer;box-shadow:0 2px 3px #14255506}
+article:hover,.row:hover{border-color:var(--accent)}
+strong{display:block;font-size:16px;overflow-wrap:anywhere;flex:1}
+article strong{margin:11px 0 17px}
+.tag,.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;border-radius:7px;background:var(--lane);padding:4px 8px;color:var(--muted);overflow-wrap:anywhere}
+.tag{background:color-mix(in srgb,var(--dot) 14%,var(--panel));color:var(--ink)}
+.late{background:#ffe4e7;color:#ab233a}.soon{background:#ffefc6;color:#885100}
+.bottom{justify-content:space-between;font-size:12px;flex-wrap:wrap}
+.add{width:100%;text-align:left}
+#fab{position:fixed;right:5vw;bottom:28px;width:58px;height:58px;font-size:27px;padding:0;border-radius:50%;box-shadow:0 6px 18px #33249245}
+main{padding-bottom:110px}
+.list{max-width:960px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent);flex:none;cursor:pointer}
+dialog{width:min(530px,100%);background:var(--panel);color:inherit;border:0;border-radius:20px;padding:24px;max-height:92dvh}
+dialog::backdrop{background:#12173377}
+form{display:grid;gap:14px}
+label{display:grid;gap:5px;flex:1;min-width:0}
+form input,textarea,select{width:100%;background:var(--bg)}
+.item{margin:6px 0}
+a{color:var(--muted);overflow-wrap:anywhere}
+#toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;z-index:4}
+@media(max-width:767px){
+.wrap{padding:14px 16px}.top{flex-wrap:wrap;gap:8px}#sync{margin-left:auto;margin-right:0}
+#search{width:100%;order:3}.views{width:100%}.views button{flex:1}
+nav{padding:12px 16px 4px;margin:0 -16px;gap:10px;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}nav button{padding:8px 18px;border:1px solid var(--line)}nav button.active{border-color:var(--accent)}button,input,textarea,select{font-size:16px;min-height:44px}
+.board{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:16px}
+section{flex:0 0 89%;scroll-snap-align:start}
+.row{display:grid;grid-template-columns:32px 1fr auto;gap:6px;padding:12px}
+.row input{grid-row:span 2}.row strong{grid-column:2/4}.tag{justify-self:start}
+dialog{margin:auto 0 0;max-width:100%;border-radius:20px 20px 0 0;padding:18px}
+}
+</style></head><body>
+<header><div class="wrap"><div class="flex top">
+<span class="logo">✓</span><h1>todo管理</h1><span id="sync" role="status">同期中…</span>
+<input id="search" type="search" placeholder="タスクを検索" aria-label="タスクを検索">
+<div class="views"><button id="board">ボード</button><button id="list">締切一覧</button></div>
+</div><nav></nav></div></header>
+<main></main><button id="fab" aria-label="タスクを追加">＋</button>
+<dialog><form>
+<div class="flex"><b style="flex:1" id="heading"></b><button type="button" id="close" aria-label="閉じる">✕</button></div>
+<label>タスク<input name="title" required autofocus></label>
+<div class="flex"><label>分野<select name="category"></select></label><label>ステータス<select name="status"></select></label></div>
+<div class="flex"><label>締切<input type="date" name="due"></label><button type="button" id="clear">解除</button></div>
+<div>チェックリスト<div id="items"></div><button type="button" id="append">＋ 項目を追加</button></div>
+<label>メモ<textarea rows="3" name="memo"></textarea></label><div id="links"></div>
+<div class="flex"><button type="button" id="remove" style="color:#dc4659">削除</button><button class="primary" style="margin-left:auto">保存</button></div>
+</form></dialog><div id="toast" role="alert" hidden></div>
+<script src="sortable.min.js"></script>
+<script>
+const $=s=>document.querySelector(s), states=['未着手','進行中','完了'], main=$('main'), modal=$('dialog'), form=$('form'), f=form.elements;
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+const day=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(new Date());
+let data={tasks:[],categories:[]}, filter='すべて', list=innerWidth<768, saving=false, reading=false, epoch=0, dragging=false, editing, timer;
+if(location.protocol==='file:'){
+  const db={categories:[{name:'企画',group:'仕事',color:'#8872ef'},{name:'暮らし',group:'プラべ',color:'#12af8a'}],
+    tasks:['新サービスの企画書をまとめる','洗濯機の修理を予約','週次ミーティングの準備','旅行の宿を探す','見積書を送る'].map((title,i)=>({
+      title,id:'t00'+(i+1),category:i%2?'暮らし':'企画',status:states[Math.floor(i/2)],order:i,
+      due:[day(),'','2025-01-01','2030-08-09',''][i],memo:'https://example.com',created:day(),updated:day(),checklist:i%2?'':'[x] 資料収集\n[1軍] 原稿作成'}))};
+  window.google={script:{get run(){
+    let ok,fail;
+    const proxy=new Proxy({}, {get:(_,key)=>(a,b,c)=>{
+      if(key==='withSuccessHandler'){ok=a;return proxy}
+      if(key==='withFailureHandler'){fail=a;return proxy}
+      setTimeout(()=>{
+        if(!navigator.onLine)return fail(Error('オフライン'));
+        const t=db.tasks.find(t=>t.id===a);
+        if(key==='createTask')db.tasks.push({...a,id:String(Date.now())});
+        if(key==='deleteTask')db.tasks=db.tasks.filter(t=>t!==a);
+        if(key==='updateTask')Object.assign(t,b);
+        if(key==='moveTask')Object.assign(t,{status:b,order:c});
+        ok(structuredClone({...db,version:JSON.stringify(db),serverTime:Date.now()}));
+      },150);
+    }});
+    return proxy;
+  }}};
+}
+
+// 接続設定：初回は #k=合言葉&u=APIのURL 付きで開くと保存される
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+(()=>{const h=new URLSearchParams(location.hash.slice(1));if(h.get('k')&&h.get('u')){store.set('td.k',h.get('k'));store.set('td.u',h.get('u'))}})();
+const API=store.get('td.u'), KEY=store.get('td.k');
+const cache=d=>store.set('td.data',JSON.stringify(d));
+async function rpc(method,...args){
+  if(location.protocol==='file:')return new Promise((ok,fail)=>google.script.run.withSuccessHandler(ok).withFailureHandler(fail)[method](...args));
+  if(!API||!KEY)throw Error('接続設定がありません');
+  const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token:KEY,method,args}),redirect:'follow'});
+  const j=await r.json();
+  if(!j.ok)throw Error(j.error||'通信エラー');
+  cache(j.data);
+  return j.data;
+}
+function toast(msg){
+  $('#toast').textContent=msg; $('#toast').hidden=false;
+  clearTimeout(timer); timer=setTimeout(()=>$('#toast').hidden=true,4500);
+}
+async function refresh(){
+  if(reading||saving||dragging||document.hidden)return;
+  reading=true;
+  const ticket=epoch;
+  try{
+    const next=await rpc('getData');
+    if(ticket!==epoch||dragging)return;
+    if(!main.querySelector('form')&&next.version!==data.version){data=next; render()}
+    $('#sync').textContent='✓ 同期済み';
+  }catch(e){if(ticket===epoch)$('#sync').textContent='オフライン'}
+  finally{reading=false}
+}
+async function write(method,id,patch){
+  if(saving){render();return toast('保存が終わるまでお待ちください')}
+  saving=true; epoch++;
+  const old=structuredClone(data);
+  $('#sync').textContent='保存中…';
+  if(method==='createTask')data.tasks.push({...patch,id:'pending'});
+  else if(method==='deleteTask')data.tasks=data.tasks.filter(t=>t.id!==id);
+  else Object.assign(data.tasks.find(t=>t.id===id),patch);
+  render();
+  try{
+    const args=method==='createTask'?[patch]:method==='deleteTask'?[id]:method==='moveTask'?[id,patch.status,patch.order]:[id,patch];
+    data=await rpc(method,...args);
+    $('#sync').textContent='✓ 同期済み';
+  }catch(e){
+    data=old; $('#sync').textContent='同期エラー';
+    toast('保存できませんでした。'+e.message);
+  }finally{saving=false; render()}
+}
+const parse=s=>s.split(/\r?\n/).filter(v=>v.trim()).map(v=>({done:v.startsWith('[x] '),text:v.replace(/^\[(x| )\] /,'')}));
+const category=name=>data.categories.find(c=>c.name===name);
+const label=v=>String(v).replace(/([①-⑳])(?=\S)/g,'$1 ');
+function tag(name){
+  const color=category(name)?.color;
+  return '<span class="tag" style="--dot:'+(/^#[a-f\d]{6}$/i.test(color)?color:'#8994aa')+'">'+esc(label(name||'未分類'))+'</span>';
+}
+function badge(t){
+  const days=(Date.parse(t.due)-Date.parse(day()))/86400000;
+  return '<span class="badge '+(t.status==='完了'?'':days<0?'late':days<=3?'soon':'')+'">'+(t.due?esc(t.due.replaceAll('-','/')):'締切未設定')+'</span>';
+}
+function card(t){
+  const items=parse(t.checklist);
+  const progress=items.length?'☑ '+items.filter(i=>i.done).length+' / '+items.length:'';
+  return '<article tabindex="0" data-id="'+esc(t.id)+'">'+tag(t.category)+'<strong>'+esc(t.title)+'</strong><div class="bottom">'+badge(t)+'<span>'+progress+'</span></div></article>';
+}
+function render(){
+  const scroll=main.scrollLeft;
+  $('#board').classList.toggle('active',!list); $('#list').classList.toggle('active',list);
+  const filters=['すべて','仕事','プラべ',...data.categories.map(c=>c.name)];
+  $('nav').innerHTML=filters.map(v=>'<button data-v="'+esc(v)+'" class="'+(filter===v?'active':'')+'">'+esc(label(v))+'</button>').join('');
+  const q=$('#search').value.trim().toLowerCase();
+  const tasks=data.tasks.filter(t=>(filter==='すべて'||filter===t.category||filter===category(t.category)?.group)
+    && [t.title,t.memo,t.checklist,t.category].join(' ').toLowerCase().includes(q));
+  main.className=list?'list':'board';
+  if(list){
+    const open=tasks.filter(t=>t.status!=='完了').sort((a,b)=>(a.due||'z').localeCompare(b.due||'z'));
+    main.innerHTML=['締切順','締切未設定'].map((title,i)=>{
+      const rows=open.filter(t=>Boolean(t.due)===!i);
+      return rows.length?'<h2>'+title+' <small>'+rows.length+'</small></h2>'+rows.map(t=>
+        '<div tabindex="0" class="row" data-id="'+esc(t.id)+'"><input type="checkbox" aria-label="完了にする"><strong>'+esc(t.title)+'</strong>'+tag(t.category)+badge(t)+'</div>').join(''):'';
+    }).join('')||'<p>未完了のタスクはありません</p>';
+    return;
+  }
+  main.innerHTML=states.map((s,i)=>{
+    const rows=tasks.filter(t=>t.status===s).sort((a,b)=>a.order-b.order);
+    return '<section><h2 style="--dot:'+['#909ab2','#6171f2','#19b68c'][i]+'">'+s+' <small>'+rows.length+'</small></h2><div class="cards" data-status="'+s+'">'+rows.map(card).join('')+'</div><button class="add">＋ タスクを追加</button></section>';
+  }).join('');
+  main.scrollLeft=scroll;
+  if(window.Sortable&&!saving)document.querySelectorAll('.cards').forEach(el=>new Sortable(el,{
+    group:'tasks',animation:160,delay:220,delayOnTouchOnly:true,touchStartThreshold:5,
+    onStart(){dragging=true;epoch++},
+    onEnd({item,to}){
+      dragging=false;
+      const orderOf=node=>data.tasks.find(t=>t.id===node?.dataset.id)?.order;
+      const a=orderOf(item.previousElementSibling),b=orderOf(item.nextElementSibling);
+      const order=a==null?(b??2)-1:b==null?a+1:(a+b)/2;
+      write('moveTask',item.dataset.id,{status:to.dataset.status,order});
+    }
+  }));
+}
+function addItem({text='',done=false}={}){
+  const row=document.createElement('div');row.className='item';
+  row.innerHTML='<input type="checkbox" aria-label="チェック"><input type="text" aria-label="項目"><button type="button" aria-label="項目を削除">✕</button>';
+  row.children[0].checked=done;row.children[1].value=text;row.children[2].onclick=()=>row.remove();
+  $('#items').append(row);return row.children[1];
+}
+function links(){
+  $('#links').replaceChildren();
+  for(const url of f.memo.value.match(/https?:\/\/[^\s<>"]+/g)||[]){
+    const a=document.createElement('a');a.href=url;a.textContent=url;a.target='_blank';a.rel='noopener noreferrer';
+    $('#links').append(a,document.createElement('br'));
+  }
+}
+function edit(task,status=states[0]){
+  if(saving)return toast('保存中です');
+  editing=task;
+  $('#heading').textContent=task?'タスクを編集':'タスクを追加';
+  $('#remove').hidden=!task;
+  const selected=task?.category??category(filter)?.name??data.categories.find(c=>c.group===filter)?.name??'';
+  f.category.replaceChildren(...[...new Set(['',...data.categories.map(c=>c.name),selected])].map(v=>new Option(label(v||'未分類'),v)));
+  f.status.replaceChildren(...states.map(v=>new Option(v,v)));
+  f.category.value=selected; f.status.value=task?.status??status;
+  for(const k of ['title','due','memo'])f[k].value=task?.[k]||'';
+  $('#items').replaceChildren(); parse(task?.checklist||'').forEach(addItem);
+  links();modal.showModal();modal.scrollTop=0;
+}
+form.onsubmit=e=>{
+  e.preventDefault();
+  const patch=Object.fromEntries(new FormData(form));
+  patch.title=patch.title.trim();if(!patch.title)return f.title.focus();
+  patch.checklist=[...document.querySelectorAll('.item')].map(row=>{
+    const v=row.children[1].value.trim();
+    return v?(row.children[0].checked?'[x] ':/^\[(x| )\] /.test(v)?'[ ] ':'')+v:'';
+  }).filter(Boolean).join('\n');
+  modal.close();
+  if(editing){
+    const diff=Object.fromEntries(Object.entries(patch).filter(([k,v])=>editing[k]!==v));
+    if(!data.tasks.some(t=>t.id===editing.id))return toast('このタスクは削除されました');
+    if(Object.keys(diff).length)write('updateTask',editing.id,diff);
+  }else{
+    patch.order=data.tasks.reduce((m,t)=>Math.max(m,t.order),0)+1;
+    write('createTask',null,patch);
+  }
+};
+$('#remove').onclick=()=>{if(confirm('このタスクを削除しますか？')){modal.close();write('deleteTask',editing.id)}};
+$('#append').onclick=()=>addItem().focus();
+$('#close').onclick=()=>modal.close();
+$('#clear').onclick=()=>f.due.value='';
+f.memo.oninput=links;
+$('#fab').onclick=()=>edit();
+main.onclick=e=>{
+  if(e.target.closest('.add')){
+    if(saving)return;
+    const button=e.target, status=button.previousElementSibling.dataset.status;
+    const quick=document.createElement('form');
+    quick.innerHTML='<input required placeholder="タスク名" aria-label="タスク名"><select aria-label="分野"></select><div class="flex"><button class="primary">追加</button><button type="button">キャンセル</button></div>';
+    const select=quick.querySelector('select');
+    select.add(new Option('未分類',''));
+    data.categories.forEach(c=>select.add(new Option(c.name,c.name)));
+    select.value=category(filter)?.name??data.categories.find(c=>c.group===filter)?.name??'';
+    quick.querySelector('[type=button]').onclick=()=>quick.replaceWith(button);
+    quick.onsubmit=event=>{
+      event.preventDefault();
+      const title=quick.elements[0].value.trim();
+      if(title)write('createTask',null,{title,status,category:select.value,due:'',checklist:'',memo:'',order:data.tasks.reduce((m,t)=>Math.max(m,t.order),0)+1});
+    };
+    button.replaceWith(quick);quick.elements[0].focus();return;
+  }
+  const id=e.target.closest('[data-id]')?.dataset.id;
+  if(!id)return;
+  if(e.target.matches('input'))write('updateTask',id,{status:'完了'});
+  else edit(data.tasks.find(t=>t.id===id));
+};
+main.onkeydown=e=>{if(e.key==='Enter'&&e.target.dataset.id)e.target.click()};
+$('nav').onclick=e=>{if(e.target.matches('button')){filter=e.target.dataset.v;render()}};
+$('#search').oninput=render;
+$('#board').onclick=()=>{list=false;render()};
+$('#list').onclick=()=>{list=true;render()};
+window.addEventListener('focus',refresh);
+document.addEventListener('visibilitychange',refresh);
+window.addEventListener('online',refresh);
+window.addEventListener('offline',()=>$('#sync').textContent='オフライン');
+try{const c=JSON.parse(store.get('td.data'));if(c&&c.tasks){data=c;$('#sync').textContent='更新確認中…'}}catch(e){}
+if(location.protocol!=='file:'&&(!API||!KEY)){main.innerHTML='<div id="setup"><b>接続設定がありません</b><p>LINEで送った設定用URLを一度開いてください。</p></div>'}
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(location.protocol==='file:'||(API&&KEY)){render();refresh();setInterval(refresh,12000)}
+</script></body></html>

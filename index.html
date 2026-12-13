@@ -289,7 +289,8 @@ document.addEventListener('visibilitychange',refresh);
 window.addEventListener('online',refresh);
 window.addEventListener('offline',()=>$('#sync').textContent='オフライン');
 try{const c=JSON.parse(store.get('td.data'));if(c&&c.tasks){data=c;$('#sync').textContent='更新確認中…'}}catch(e){}
-if(location.protocol!=='file:'&&(!API||!KEY)){main.innerHTML='<div id="setup"><b>接続設定がありません</b><p>LINEで送った設定用URLを一度開いてください。</p></div>'}
+if(location.protocol!=='file:'&&(!API||!KEY)){main.innerHTML='<div id="setup"><b>接続設定がありません</b><p>LINEで送った設定用URLをここに貼り付けてください。</p><form id="setupForm" style="display:grid;gap:10px"><input name="u" placeholder="https://sakai-stack.github.io/td-app/#k=…" required><button class="primary">設定する</button></form></div>';
+  $('#setupForm').onsubmit=e=>{e.preventDefault();const h=new URLSearchParams((e.target.u.value.split('#')[1]||''));if(h.get('k')&&h.get('u')){store.set('td.k',h.get('k'));store.set('td.u',h.get('u'));location.reload()}else toast('URLが正しくありません')}}
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 if(location.protocol==='file:'||(API&&KEY)){render();refresh();setInterval(refresh,12000)}
 </script></body></html>

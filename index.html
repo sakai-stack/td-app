@@ -70,7 +70,12 @@ dialog{margin:auto 0 0;max-width:100%;border-radius:20px 20px 0 0;padding:18px}
 .daily input[type=checkbox],.row input[type=checkbox]{min-height:0}.daily label.chk{padding:6px 4px}
 .dots{display:flex;gap:5px;margin-top:10px;flex-wrap:wrap}.dots i{width:22px;height:22px;border-radius:6px;background:var(--lane);font:10px/22px system-ui;font-style:normal;text-align:center;color:var(--muted)}
 .dots i.full{background:var(--accent);color:#fff}.dots i.part{background:color-mix(in srgb,var(--accent) 35%,var(--panel));color:var(--ink)}
-.row.donerow strong{color:var(--muted);text-decoration:line-through}
+.row.donerow,article.donecard{background:var(--lane);opacity:.6;box-shadow:none}
+.row.donerow strong,article.donecard strong{color:var(--muted);text-decoration:line-through}
+.donechk{padding:0;min-height:0!important;width:26px;height:26px;border-radius:50%;background:#2fa65a!important;color:#fff!important;font-size:15px;font-weight:700;line-height:26px;text-align:center;grid-row:span 2;align-self:center}
+.row input[type=checkbox]{appearance:none;-webkit-appearance:none;width:26px;height:26px;border:2px solid #9aa1b4;border-radius:50%;background:transparent;align-self:center;margin:0}
+.row.donerow{opacity:1;background:var(--lane);border-color:transparent}.row.donerow strong,.row.donerow .tag,.row.donerow .badge{opacity:.55}
+.donehead{display:flex;align-items:center;font-size:13px;color:var(--muted);font-weight:600;margin:22px 6px 10px}
 .chat{max-width:720px}.bubble{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:0 0 6px auto;max-width:88%;white-space:pre-wrap}
 .bubble.me{background:color-mix(in srgb,var(--accent) 14%,var(--panel))}.bubble.bot{margin:0 auto 16px 0}
 .meta{font-size:11px;color:var(--muted);text-align:right;margin-bottom:14px}.chatbox{display:grid;gap:8px;position:sticky;bottom:0;background:var(--bg);padding:10px 0}
@@ -184,7 +189,7 @@ function card(t){
   const items=parse(t.checklist);
   const checked=todayChecks(t);
   const progress=isDaily(t)?'今日 '+items.filter(i=>checked.includes(i.text)).length+' / '+items.length:items.length?'☑ '+items.filter(i=>i.done).length+' / '+items.length:'';
-  return '<article tabindex="0" data-id="'+esc(t.id)+'">'+tag(t.category)+'<strong>'+esc(t.title)+'</strong><div class="bottom">'+badge(t)+'<span>'+progress+'</span></div></article>';
+  return '<article tabindex="0" data-id="'+esc(t.id)+'"'+(t.status==='完了'?' class="donecard"':'')+'>'+tag(t.category)+'<strong>'+(t.status==='完了'?'<span class="donechk" style="display:inline-block;margin-right:8px;vertical-align:middle">✓</span>':'')+esc(t.title)+'</strong><div class="bottom">'+badge(t)+'<span>'+progress+'</span></div></article>';
 }
 const isDaily=t=>t.repeat==='毎日';
 const todayChecks=t=>((data.daily||{})[data.today||day()]||{})[t.id]||[];
@@ -238,21 +243,24 @@ function render(){
   const tasks=data.tasks.filter(t=>(filter==='すべて'||filter===t.category||filter===category(t.category)?.group)
     && [t.title,t.memo,t.checklist,t.category].join(' ').toLowerCase().includes(q));
   main.className=view==='board'?'board':'list';
-  const row=t=>'<div tabindex="0" class="row'+(t.status==='完了'?' donerow':'')+'" data-id="'+esc(t.id)+'"><input type="checkbox" aria-label="'+(t.status==='完了'?'未完了に戻す':'完了にする')+'"'+(t.status==='完了'?' checked':'')+'><strong>'+esc(t.title)+'</strong>'+tag(t.category)+badge(t)+'</div>';
+  const row=t=>t.status==='完了'
+    ?'<div tabindex="0" class="row donerow" data-id="'+esc(t.id)+'"><button type="button" class="donechk" aria-label="未完了に戻す">✓</button><strong>'+esc(t.title)+'</strong>'+tag(t.category)+'<span class="badge">完了 '+esc(String(t.updated).slice(5).replace('-','/'))+'</span></div>'
+    :'<div tabindex="0" class="row" data-id="'+esc(t.id)+'"><input type="checkbox" aria-label="完了にする"><strong>'+esc(t.title)+'</strong>'+tag(t.category)+badge(t)+'</div>';
+  const byUpdated=(a,b)=>String(b.updated).localeCompare(String(a.updated));
   if(view==='archive'){
-    const done=tasks.filter(t=>t.status==='完了'&&!isDaily(t)).sort((a,b)=>String(b.updated).localeCompare(String(a.updated)));
-    main.innerHTML='<h2>完了したタスク <small>'+done.length+'</small></h2>'+(done.map(row).join('')||'<p>完了したタスクはありません</p>')+'<p><small>チェックを外すと未着手に戻ります</small></p>';
+    const done=tasks.filter(t=>t.status==='完了'&&!isDaily(t)).sort(byUpdated);
+    main.innerHTML='<h2>完了したタスク <small>'+done.length+'</small></h2>'+(done.map(row).join('')||'<p>完了したタスクはありません</p>')+'<p><small>緑のチェックをタップすると未着手に戻ります</small></p>';
     return;
   }
   if(view==='list'){
     const daily=tasks.filter(isDaily);
     const open=tasks.filter(t=>t.status!=='完了'&&!isDaily(t)).sort((a,b)=>(a.due||'z').localeCompare(b.due||'z'));
-    const done=q?tasks.filter(t=>t.status==='完了'&&!isDaily(t)):[];
+    const done=tasks.filter(t=>t.status==='完了'&&!isDaily(t)).sort(byUpdated);
     main.innerHTML=(daily.length?'<h2>毎日 <small>'+daily.length+'</small></h2>'+daily.map(dailyBlock).join(''):'')+
       ['締切順','締切未設定'].map((title,i)=>{
       const rows=open.filter(t=>Boolean(t.due)===!i);
       return rows.length?'<h2>'+title+' <small>'+rows.length+'</small></h2>'+rows.map(row).join(''):'';
-    }).join('')+(done.length?'<h2>完了（アーカイブ） <small>'+done.length+'</small></h2>'+done.map(row).join(''):'')
+    }).join('')+(done.length?'<div class="donehead">完了タスク&nbsp;<small>'+done.length+'</small></div>'+done.map(row).join(''):'')
       ||'<p>'+(q?'見つかりませんでした':'未完了のタスクはありません')+'</p>';
     return;
   }
@@ -352,7 +360,7 @@ main.onclick=e=>{
   }
   const id=e.target.closest('[data-id]')?.dataset.id;
   if(!id)return;
-  if(e.target.matches('input')){const t=data.tasks.find(t=>t.id===id);write('updateTask',id,{status:t.status==='完了'?'未着手':'完了'});return}
+  if(e.target.matches('input,.donechk')){const t=data.tasks.find(t=>t.id===id);write('updateTask',id,{status:t.status==='完了'?'未着手':'完了'});return}
   else edit(data.tasks.find(t=>t.id===id));
 };
 main.onkeydown=e=>{if(e.key==='Enter'&&e.target.dataset.id)e.target.click()};

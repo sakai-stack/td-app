@@ -1,5 +1,5 @@
 // アプリの画面ファイルを端末に保存して、起動を一瞬にする（データは別途API）
-const CACHE = 'td-v9';
+const CACHE = 'td-v10';
 const FILES = ['./', 'index.html', 'sortable.min.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'favicon-32.png', 'favicon-64.png', 'app-192.png', 'app-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

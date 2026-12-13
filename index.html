@@ -80,11 +80,37 @@ dialog{margin:auto 0 0;max-width:100%;border-radius:20px 20px 0 0;padding:18px}
 .chat{max-width:720px}.bubble{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:0 0 6px auto;max-width:88%;white-space:pre-wrap}
 .bubble.me{background:color-mix(in srgb,var(--accent) 14%,var(--panel))}.bubble.bot{margin:0 auto 16px 0}
 .meta{font-size:11px;color:var(--muted);text-align:right;margin-bottom:14px}.chatbox{display:grid;gap:8px;position:sticky;bottom:0;background:var(--bg);padding:10px 0}
+[hidden]{display:none!important}
+/* 一覧をコンパクトに（PC・スマホ共通） */
+.row{padding:9px 14px;margin-bottom:6px;border-radius:11px;gap:10px}
+.row strong{font-size:15px}
+article{padding:11px 13px;margin-bottom:8px}
+article strong{margin:7px 0 9px;font-size:15px;display:flex;align-items:center;gap:9px}
+article input[type=checkbox]{appearance:none;-webkit-appearance:none;box-sizing:border-box;width:20px;height:20px;min-height:0;padding:0;margin:0;flex:none;border:2px solid #9aa1b4;border-radius:50%;background:transparent}
+.row input[type=checkbox]:hover,article input[type=checkbox]:hover{border-color:#2fa65a}
+@media(min-width:768px){#fab{right:max(5vw,calc(50vw - 500px))}}
+@media(max-width:767px){.row{padding:8px 12px;gap:2px 8px;margin-bottom:6px}.row strong{font-size:15px}}
+/* 改善リクエストの状況 */
+.pill{display:inline-block;font-size:12px;font-weight:600;border-radius:20px;padding:3px 10px}
+.st-受付{background:#e6e9ff;color:#3b35a8}.st-対応中{background:#ffefc6;color:#885100}.st-完了{background:#dcf5e5;color:#17703b}.st-要確認{background:#ffe4e7;color:#ab233a}
+.steps{display:flex;gap:4px;font-size:11px;color:var(--muted);justify-content:flex-end;flex-wrap:wrap;margin:2px 0 4px}
+.steps span{padding:1px 7px;border-radius:10px;background:var(--lane)}.steps span.on{background:var(--accent);color:#fff}
+.banner{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:10px 14px;margin:0 0 14px}
+.reqhead{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-bottom:4px}
+.views button{position:relative}.views button .dot{position:absolute;top:3px;right:5px;width:8px;height:8px;border-radius:50%;background:#e5484d}
+/* スプシ表示 */
+.sheetwrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.sheet{border-collapse:collapse;width:100%;font-size:13px;min-width:640px}
+.sheet th,.sheet td{border-bottom:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+.sheet th{background:var(--lane);font-weight:600;position:sticky;top:0;white-space:nowrap}
+.sheet td.memo{max-width:260px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted)}
+.sheet tr[data-id]{cursor:pointer}.sheet tr[data-id]:hover td{background:color-mix(in srgb,var(--accent) 7%,var(--panel))}
+a.primary{display:inline-block;padding:9px 15px;border-radius:10px;text-decoration:none;color:#fff}
 </style></head><body>
 <header><div class="wrap"><div class="flex top">
 <span class="logo">✓</span><h1>todo管理</h1><span id="sync" role="status">同期中…</span>
 <input id="search" type="search" placeholder="検索" aria-label="検索">
-<div class="views"><button id="list">todo</button><button id="board">ボード</button><button id="chat">改善💬</button></div>
+<div class="views"><button id="list">todo</button><button id="board">ボード</button><button id="chat">改善💬</button><button id="sheet">スプシ</button></div>
 </div><nav></nav></div></header>
 <main></main><button id="fab" aria-label="タスクを追加">＋</button>
 <dialog><form>
@@ -102,7 +128,7 @@ dialog{margin:auto 0 0;max-width:100%;border-radius:20px 20px 0 0;padding:18px}
 const $=s=>document.querySelector(s), states=['未着手','進行中','完了'], main=$('main'), modal=$('dialog'), form=$('form'), f=form.elements;
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 const day=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(new Date());
-let data={tasks:[],categories:[]}, filter='すべて', view=innerWidth<768?'list':'board', saving=false, reading=false, epoch=0, dragging=false, editing, timer;
+let data={tasks:[],categories:[]}, filter='すべて', view='list', saving=false, reading=false, epoch=0, dragging=false, editing, timer;
 if(location.protocol==='file:'){
   const db={categories:[{name:'企画',group:'仕事',color:'#8872ef'},{name:'暮らし',group:'プラべ',color:'#12af8a'}],
     tasks:['新サービスの企画書をまとめる','洗濯機の修理を予約','週次ミーティングの準備','旅行の宿を探す','見積書を送る'].map((title,i)=>({
@@ -120,7 +146,8 @@ if(location.protocol==='file:'){
         if(key==='deleteTask')db.tasks=db.tasks.filter(t=>t!==a);
         if(key==='updateTask')Object.assign(t,b);
         if(key==='moveTask')Object.assign(t,{status:b,order:c});
-        ok(structuredClone({...db,version:JSON.stringify(db),serverTime:Date.now()}));
+        if(key==='addRequest'){db.requests=db.requests||[];db.requests.push({id:'r'+Date.now(),at:day()+' 12:00',text:a,status:'受付',reply:'',updated:''})}
+        ok(structuredClone({...db,version:JSON.stringify(db),sheetUrl:'https://docs.google.com/spreadsheets/',serverTime:Date.now()}));
       },150);
     }});
     return proxy;
@@ -152,7 +179,12 @@ async function refresh(){
   try{
     const next=await rpc('getData');
     if(ticket!==epoch||dragging)return;
-    if(next.version!==data.version){data=next; if(!main.querySelector('form')&&!modal.open)render()}
+    if(next.version!==data.version){
+      data=next;
+      if(view==='chat')renderReqs();
+      else if(!main.querySelector('form')&&!modal.open)render();
+      checkRequests();
+    }
     $('#sync').textContent='✓ 同期済み';
   }catch(e){if(ticket===epoch)$('#sync').textContent='オフライン'}
   finally{reading=false}
@@ -190,7 +222,7 @@ function card(t){
   const items=parse(t.checklist);
   const checked=todayChecks(t);
   const progress=isDaily(t)?'今日 '+items.filter(i=>checked.includes(i.text)).length+' / '+items.length:items.length?'☑ '+items.filter(i=>i.done).length+' / '+items.length:'';
-  return '<article tabindex="0" data-id="'+esc(t.id)+'"'+(t.status==='完了'?' class="donecard"':'')+'>'+tag(t.category)+'<strong>'+(t.status==='完了'?'<span class="donechk" style="display:inline-block;margin-right:8px;vertical-align:middle">✓</span>':'')+esc(t.title)+'</strong><div class="bottom">'+badge(t)+'<span>'+progress+'</span></div></article>';
+  return '<article tabindex="0" data-id="'+esc(t.id)+'"'+(t.status==='完了'?' class="donecard"':'')+'>'+tag(t.category)+'<strong>'+(t.status==='完了'?'<span class="donechk" style="display:inline-block">✓</span>':'<input type="checkbox" aria-label="完了にする">')+'<span>'+esc(t.title)+'</span></strong><div class="bottom">'+badge(t)+'<span>'+progress+'</span></div></article>';
 }
 const isDaily=t=>t.repeat==='毎日';
 const todayChecks=t=>((data.daily||{})[data.today||day()]||{})[t.id]||[];
@@ -221,23 +253,69 @@ async function toggleDaily(id,item,done){
   try{data=await rpc('toggleDaily',id,item,done);$('#sync').textContent='✓ 同期済み'}
   catch(e){toast('保存できませんでした。'+e.message);refresh()}
 }
+// 改善リクエストの状況表示
+const stLabel={'受付':'📨 受付済み・対応待ち','対応中':'🔧 Claudeが対応中','完了':'✅ 完了','要確認':'❓ 要確認（返信を見てください）'};
+const seenGet=()=>{try{return JSON.parse(store.get('td.seen'))||null}catch(e){return null}};
+const seenNow=()=>Object.fromEntries((data.requests||[]).map(r=>[r.id,r.status]));
+function checkRequests(){
+  const reqs=data.requests||[];
+  let seen=seenGet();
+  if(!seen&&reqs.length){store.set('td.seen',JSON.stringify(seenNow()));seen=seenNow()}
+  if(view==='chat'){store.set('td.seen',JSON.stringify(seenNow()));seen=seenNow()}
+  const changed=reqs.filter(r=>seen&&seen[r.id]!==undefined&&seen[r.id]!==r.status&&(r.status==='完了'||r.status==='要確認'));
+  if(changed.length&&view!=='chat')toast('改善リクエストに返信がありました（改善💬）');
+  const btn=$('#chat'), dot=btn.querySelector('.dot');
+  const unread=reqs.some(r=>seen&&seen[r.id]!==r.status&&(r.status==='完了'||r.status==='要確認'));
+  if(unread&&!dot)btn.insertAdjacentHTML('beforeend','<span class="dot" aria-label="新しい返信"></span>');
+  if(!unread&&dot)dot.remove();
+}
+function renderReqs(){
+  const box=$('#reqList'); if(!box)return;
+  const all=data.requests||[], reqs=all.slice().reverse();
+  const waiting=all.filter(r=>r.status==='受付'||r.status==='対応中').length;
+  const order=['受付','対応中','完了'];
+  box.innerHTML=(waiting?'<div class="banner">⏳ 対応待ち・対応中のリクエストが <b>'+waiting+'件</b> あります。終わるとこの画面に返信が出ます（開いたままでも自動で更新されます）。</div>':'')+
+    reqs.map(r=>{
+      const n=r.status==='要確認'?2:order.indexOf(r.status);
+      const steps=['送信','受付','対応中',r.status==='要確認'?'要確認':'完了'].map((s,i)=>'<span class="'+(i<=n+1?'on':'')+'">'+s+'</span>').join('›');
+      return '<div class="bubble me">'+esc(r.text)+'</div><div class="reqhead"><span class="pill st-'+esc(r.status)+'">'+esc(stLabel[r.status]||r.status)+'</span></div>'+
+        '<div class="steps">'+steps+'</div><div class="meta">送信 '+esc(r.at)+(r.updated&&r.updated!==r.at?' ・ 更新 '+esc(r.updated):'')+'</div>'+
+        (r.reply?'<div class="bubble bot">'+esc(r.reply)+'</div>':'');
+    }).join('');
+  store.set('td.seen',JSON.stringify(seenNow()));
+  $('#chat .dot')?.remove();
+}
 function renderChat(){
   main.className='list chat';
-  const reqs=(data.requests||[]).slice().reverse();
-  main.innerHTML='<h2>アプリの改善リクエスト</h2><p><small>ここに書いた要望はClaude（T3）が自動で読み取り、アプリを改善して返信します（目安：1時間以内）。</small></p>'+
-    '<form class="chatbox" id="reqForm"><textarea name="text" rows="3" placeholder="例：締切が今日のタスクを一番上に出して" required></textarea><button class="primary">送信</button></form>'+
-    reqs.map(r=>'<div class="bubble me">'+esc(r.text)+'</div><div class="meta">'+esc(r.at)+' ・ '+esc(r.status)+'</div>'+(r.reply?'<div class="bubble bot">'+esc(r.reply)+'</div>':'')).join('');
+  main.innerHTML='<h2>アプリの改善リクエスト</h2><p><small>ここに書いた要望はClaude（T3）が自動で読み取り、アプリを改善して返信します（目安：1時間以内）。状況は「受付済み → 対応中 → 完了」と変わります。</small></p>'+
+    '<form class="chatbox" id="reqForm"><textarea name="text" rows="3" placeholder="例：締切が今日のタスクを一番上に出して" required></textarea><button class="primary">送信</button></form><div id="reqList"></div>';
+  renderReqs();
   $('#reqForm').onsubmit=async e=>{
     e.preventDefault();const text=e.target.text.value.trim();if(!text)return;
-    e.target.querySelector('button').disabled=true;
-    try{data=await rpc('addRequest',text);toast('送信しました');render()}catch(err){toast('送信できませんでした。'+err.message);e.target.querySelector('button').disabled=false}
+    const btn=e.target.querySelector('button');btn.disabled=true;btn.textContent='送信中…';
+    try{data=await rpc('addRequest',text);e.target.text.value='';toast('✅ 送信しました。受付済みになり、Claudeが対応を始めます');renderReqs()}
+    catch(err){toast('送信できませんでした。'+err.message)}
+    finally{btn.disabled=false;btn.textContent='送信'}
   };
+}
+function renderSheet(){
+  main.className='list';
+  main.style.maxWidth='1200px';
+  const tasks=data.tasks.slice().sort((a,b)=>a.order-b.order);
+  const link=data.sheetUrl?'<a class="primary" href="'+esc(data.sheetUrl)+'" target="_blank" rel="noopener noreferrer">Googleスプレッドシートで開く ↗</a>':'<small>（スプシのリンクは次の同期で出ます）</small>';
+  main.innerHTML='<h2>スプレッドシート（タスク） <small>'+tasks.length+'件</small></h2>'+
+    '<p class="flex" style="flex-wrap:wrap"><small style="flex:1;min-width:200px">アプリとスプシは自動で同期しています。ここではスプシの中身をそのまま一覧で見られます（行をタップで編集）。</small>'+link+'</p>'+
+    '<div class="sheetwrap"><table class="sheet"><thead><tr><th>タスク</th><th>分野</th><th>ステータス</th><th>締切</th><th>繰り返し</th><th>メモ</th><th>作成日</th><th>更新日</th></tr></thead><tbody>'+
+    tasks.map(t=>'<tr data-id="'+esc(t.id)+'"><td>'+esc(t.title)+'</td><td>'+esc(t.category)+'</td><td>'+esc(t.status)+'</td><td>'+esc(t.due)+'</td><td>'+esc(t.repeat||'')+'</td><td class="memo">'+esc(t.memo)+'</td><td>'+esc(t.created)+'</td><td>'+esc(t.updated)+'</td></tr>').join('')+
+    '</tbody></table></div>';
 }
 function render(){
   const scroll=main.scrollLeft;
-  for(const v of ['board','list','chat'])$('#'+v).classList.toggle('active',view===v||(v==='list'&&view==='archive'));
-  $('nav').hidden=$('#search').hidden=view==='chat'; $('#fab').hidden=view==='chat'||view==='archive';
+  for(const v of ['board','list','chat','sheet'])$('#'+v).classList.toggle('active',view===v||(v==='list'&&view==='archive'));
+  $('nav').hidden=$('#search').hidden=view==='chat'||view==='sheet'; $('#fab').hidden=view==='chat'||view==='archive'||view==='sheet';
+  main.style.maxWidth='';
   if(view==='chat')return renderChat();
+  if(view==='sheet')return renderSheet();
   const filters=['すべて','仕事','プラべ',...data.categories.map(c=>c.name)];
   $('nav').innerHTML=filters.map(v=>'<button data-v="'+esc(v)+'" class="'+(filter===v&&view!=='archive'?'active':'')+'">'+esc(label(v))+'</button>').join('')
     +'<button data-archive="1" class="'+(view==='archive'?'active':'')+'">アーカイブ</button>';
@@ -287,7 +365,7 @@ function render(){
   }).join('');
   main.scrollLeft=scroll;
   if(window.Sortable&&!saving)document.querySelectorAll('.cards').forEach(el=>new Sortable(el,{
-    group:'tasks',animation:160,delay:220,delayOnTouchOnly:true,touchStartThreshold:5,
+    group:'tasks',animation:160,delay:220,delayOnTouchOnly:true,touchStartThreshold:5,filter:'input,.donechk',preventOnFilter:false,
     onStart(){dragging=true;epoch++},
     onEnd({item,to}){
       dragging=false;
@@ -385,12 +463,13 @@ main.onclick=e=>{
 main.onkeydown=e=>{if(e.key==='Enter'&&e.target.dataset.id)e.target.click()};
 $('nav').onclick=e=>{if(!e.target.matches('button'))return;if(e.target.dataset.archive){view='archive';filter='すべて'}else{filter=e.target.dataset.v;if(view==='archive')view='list'}render()};
 $('#search').oninput=render;
-for(const v of ['board','list','chat'])$('#'+v).onclick=()=>{view=v;render();scrollTo(0,0)};
+for(const v of ['board','list','chat','sheet'])$('#'+v).onclick=()=>{view=v;if(v==='board'||v==='list')store.set('td.view',v);render();scrollTo(0,0)};
+{const sv=store.get('td.view');if(sv==='board'||sv==='list')view=sv}
 window.addEventListener('focus',refresh);
 document.addEventListener('visibilitychange',refresh);
 window.addEventListener('online',refresh);
 window.addEventListener('offline',()=>$('#sync').textContent='オフライン');
-try{const c=JSON.parse(store.get('td.data'));if(c&&c.tasks){data=c;$('#sync').textContent='更新確認中…'}}catch(e){}
+try{const c=JSON.parse(store.get('td.data'));if(c&&c.tasks){data=c;$('#sync').textContent='更新確認中…';checkRequests()}}catch(e){}
 if(location.protocol!=='file:'&&(!API||!KEY)){main.innerHTML='<div id="setup"><b>接続設定がありません</b><p>LINEで送った設定用URLをここに貼り付けてください。</p><form id="setupForm" style="display:grid;gap:10px"><input name="u" placeholder="https://sakai-stack.github.io/td-app/#k=…" required><button class="primary">設定する</button></form></div>';
   $('#setupForm').onsubmit=e=>{e.preventDefault();const h=new URLSearchParams((e.target.u.value.split('#')[1]||''));if(h.get('k')&&h.get('u')){store.set('td.k',h.get('k'));store.set('td.u',h.get('u'));location.reload()}else toast('URLが正しくありません')}}
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});

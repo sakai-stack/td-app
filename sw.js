@@ -1,5 +1,5 @@
-// アプリの画面ファイルを端末に保存して、オフラインでも開けるようにする（データは別途API）
-const CACHE = 'td-v12';
+// アプリの画面ファイルを端末に保存して、オフラインでも開けるようにする（データはスマホ内に保存＋API）
+const CACHE = 'td-v13';
 const FILES = ['./', 'index.html', 'sortable.min.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'favicon-32.png', 'favicon-64.png', 'app-192.png', 'app-512.png'];
 // ブラウザの一時保存を飛ばして、必ずサーバーの最新版を保存する
 self.addEventListener('install', e => {
@@ -18,12 +18,12 @@ self.addEventListener('fetch', e => {
   e.respondWith(caches.open(CACHE).then(async c => {
     const hit = await c.match(e.request, {ignoreSearch: true});
     if (page) {
-      // 画面本体は「まず最新版を取りに行く」。電波が無いときだけ保存版を出す
-      try {
-        const r = await fetch(url.href, {cache: 'no-cache', credentials: 'same-origin'});
-        if (r.ok) c.put(e.request, r.clone());
-        return r;
-      } catch (err) { return hit || Response.error(); }
+      // 画面本体は「まず最新版を取りに行く」。電波が無い・3秒で返ってこない時はスマホに保存した版をすぐ出す
+      const net = fetch(url.href, {cache: 'no-cache', credentials: 'same-origin'})
+        .then(r => { if (r.ok) c.put(e.request, r.clone()); return r; });
+      e.waitUntil(net.catch(() => {}));
+      if (!hit) return net.catch(() => Response.error());
+      return Promise.race([net.catch(() => hit), new Promise(ok => setTimeout(() => ok(hit), 3000))]);
     }
     const net = fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; }).catch(() => hit);
     return hit || net;

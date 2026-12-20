@@ -127,7 +127,7 @@ a.primary{display:inline-block;padding:9px 15px;border-radius:10px;text-decorati
 const $=s=>document.querySelector(s), states=['未着手','進行中','完了'], main=$('main'), modal=$('dialog'), form=$('form'), f=form.elements;
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 const day=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(new Date());
-let data={tasks:[],categories:[]}, filter='すべて', view='list', saving=false, reading=false, epoch=0, dragging=false, editing, timer;
+let data={tasks:[],categories:[]}, filter='すべて', view='list', reading=false, sending=false, lastOk=false, dragging=false, editing, timer;
 if(location.protocol==='file:'){
   const db={categories:[{name:'企画',group:'仕事',color:'#8872ef'},{name:'暮らし',group:'プラべ',color:'#12af8a'}],
     tasks:['新サービスの企画書をまとめる','洗濯機の修理を予約','週次ミーティングの準備','旅行の宿を探す','見積書を送る'].map((title,i)=>({
@@ -135,18 +135,22 @@ if(location.protocol==='file:'){
       due:[day(),'','2025-01-01','2030-08-09',''][i],memo:'https://example.com',created:day(),updated:day(),checklist:i%2?'':'[x] 資料収集\n[1軍] 原稿作成'}))};
   window.google={script:{get run(){
     let ok,fail;
+    const exec=(key,a,b,c)=>{
+      const t=db.tasks.find(t=>t.id===a);
+      if(key==='createTask'&&!db.tasks.some(x=>x.id===a.id))db.tasks.push({...a,id:a.id||String(Date.now())});
+      if(key==='deleteTask')db.tasks=db.tasks.filter(t=>t.id!==a);
+      if(key==='updateTask')Object.assign(t,b);
+      if(key==='moveTask')Object.assign(t,{status:b,order:c});
+      if(key==='addRequest'){db.requests=db.requests||[];db.requests.push({id:b||'r'+Date.now(),at:day()+' 12:00',text:a,status:'受付',reply:'',updated:''})}
+    };
     const proxy=new Proxy({}, {get:(_,key)=>(a,b,c)=>{
       if(key==='withSuccessHandler'){ok=a;return proxy}
       if(key==='withFailureHandler'){fail=a;return proxy}
       setTimeout(()=>{
-        if(!navigator.onLine)return fail(Error('オフライン'));
-        const t=db.tasks.find(t=>t.id===a);
-        if(key==='createTask')db.tasks.push({...a,id:String(Date.now())});
-        if(key==='deleteTask')db.tasks=db.tasks.filter(t=>t!==a);
-        if(key==='updateTask')Object.assign(t,b);
-        if(key==='moveTask')Object.assign(t,{status:b,order:c});
-        if(key==='addRequest'){db.requests=db.requests||[];db.requests.push({id:'r'+Date.now(),at:day()+' 12:00',text:a,status:'受付',reply:'',updated:''})}
-        ok(structuredClone({...db,version:JSON.stringify(db),sheetUrl:'https://docs.google.com/spreadsheets/',serverTime:Date.now()}));
+        if(!navigator.onLine||window.mockOffline)return fail(Object.assign(Error('オフライン'),{offline:true}));
+        let results;
+        if(key==='sync')results=a.map(op=>{exec(op.method,...op.args);return{ok:true}});else exec(key,a,b,c);
+        ok(structuredClone({...db,version:JSON.stringify(db),sheetUrl:'https://docs.google.com/spreadsheets/',serverTime:Date.now(),results}));
       },150);
     }});
     return proxy;
@@ -159,52 +163,84 @@ const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},se
 const API=store.get('td.u'), KEY=store.get('td.k');
 const cache=d=>store.set('td.data',JSON.stringify(d));
 async function rpc(method,...args){
-  if(location.protocol==='file:')return new Promise((ok,fail)=>google.script.run.withSuccessHandler(ok).withFailureHandler(fail)[method](...args));
+  if(location.protocol==='file:')return new Promise((ok,fail)=>google.script.run.withSuccessHandler(ok).withFailureHandler(fail)[method](...args)).then(d=>{cache(d);return d});
   if(!API||!KEY)throw Error('接続設定がありません');
-  const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token:KEY,method,args}),redirect:'follow'});
-  const j=await r.json();
+  // 電波が弱いときに待ち続けないよう、時間で打ち切る
+  const ctl=new AbortController(), stop=setTimeout(()=>ctl.abort(),method==='sync'?90000:25000);
+  let j;
+  try{
+    const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token:KEY,method,args}),redirect:'follow',signal:ctl.signal});
+    j=await r.json();
+  }catch(e){throw Object.assign(Error('通信できません'),{offline:true})}
+  finally{clearTimeout(stop)}
   if(!j.ok)throw Error(j.error||'通信エラー');
   cache(j.data);
   return j.data;
+}
+// 送信待ちの箱：操作はまずスマホ内に保存し、通信できた時にまとめてスプシへ送る（オフラインでも使える）
+let outbox=[];try{outbox=JSON.parse(store.get('td.outbox'))||[]}catch(e){}
+const saveBox=()=>store.set('td.outbox',JSON.stringify(outbox));
+const newId=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const nowText=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',dateStyle:'short',timeStyle:'short'}).format(new Date());
+function applyOp(d,{method,args:a}){
+  const find=id=>d.tasks.find(t=>t.id===id);
+  if(method==='createTask'){if(!find(a[0].id))d.tasks.push({status:'未着手',category:'',due:'',checklist:'',memo:'',repeat:'',created:day(),...a[0],updated:day()})}
+  else if(method==='deleteTask')d.tasks=d.tasks.filter(t=>t.id!==a[0]);
+  else if(method==='updateTask'){const t=find(a[0]);if(t)Object.assign(t,a[1],{updated:day()})}
+  else if(method==='moveTask'){const t=find(a[0]);if(t)Object.assign(t,{status:a[1],order:a[2],updated:day()})}
+  else if(method==='toggleDaily'){const [id,item,done,ds]=a;d.daily=d.daily||{};const x=d.daily[ds]=d.daily[ds]||{};const l=x[id]=(x[id]||[]).filter(v=>v!==item);if(done)l.push(item)}
+  else if(method==='addRequest'){d.requests=d.requests||[];if(!d.requests.some(r=>r.id===a[1]))d.requests.push({id:a[1],at:nowText(),text:a[0],status:'送信待ち',reply:'',updated:''})}
+}
+function queue(method,args){const op={method,args};outbox.push(op);saveBox();applyOp(data,op)}
+function showSync(){
+  const n=outbox.length;
+  $('#sync').textContent=n?(sending?'送信中… '+n+'件':'📥 未送信 '+n+'件'):lastOk?'✓ 同期済み':'オフライン';
+}
+// サーバーから来た最新データに、まだ送っていない操作を重ねて画面に出す
+function adopt(next){
+  const changed=next.version!==data.version||outbox.length>0;
+  delete next.results;
+  data=next; outbox.forEach(op=>applyOp(data,op));
+  if(!changed)return;
+  if(view==='chat')renderReqs();
+  else if(!dragging&&!main.querySelector('form')&&!modal.open)render();
+  checkRequests();
+}
+async function flush(){
+  if(sending||!outbox.length)return;
+  sending=true;showSync();
+  const ops=outbox.slice();
+  let again=false;
+  try{
+    const next=await rpc('sync',ops);
+    const bad=(next.results||[]).map((r,i)=>r&&r.ok?null:(ops[i].method==='createTask'?'「'+ops[i].args[0].title+'」':'')+(r&&r.error||'')).filter(v=>v!==null);
+    outbox=outbox.slice(ops.length);saveBox();lastOk=true;
+    adopt(next);
+    if(bad.length)toast('反映できなかった操作が'+bad.length+'件あります：'+bad[0]);
+    again=outbox.length>0;
+  }catch(e){
+    lastOk=!e.offline;
+    if(!e.offline)toast('同期エラー：'+e.message+'（未送信の分はスマホに残っています）');
+  }finally{sending=false;showSync()}
+  if(again)flush();
 }
 function toast(msg){
   $('#toast').textContent=msg; $('#toast').hidden=false;
   clearTimeout(timer); timer=setTimeout(()=>$('#toast').hidden=true,4500);
 }
 async function refresh(){
-  if(reading||saving||dragging||document.hidden)return;
+  if(dragging||document.hidden)return;
+  if(outbox.length)return flush();
+  if(reading||sending)return;
   reading=true;
-  const ticket=epoch;
-  try{
-    const next=await rpc('getData');
-    if(ticket!==epoch||dragging)return;
-    if(next.version!==data.version){
-      data=next;
-      if(view==='chat')renderReqs();
-      else if(!main.querySelector('form')&&!modal.open)render();
-      checkRequests();
-    }
-    $('#sync').textContent='✓ 同期済み';
-  }catch(e){if(ticket===epoch)$('#sync').textContent='オフライン'}
-  finally{reading=false}
+  try{adopt(await rpc('getData'));lastOk=true}
+  catch(e){lastOk=false}
+  finally{reading=false;showSync()}
 }
-async function write(method,id,patch){
-  if(saving){render();return toast('保存が終わるまでお待ちください')}
-  saving=true; epoch++;
-  const old=structuredClone(data);
-  $('#sync').textContent='保存中…';
-  if(method==='createTask')data.tasks.push({...patch,id:'pending'});
-  else if(method==='deleteTask')data.tasks=data.tasks.filter(t=>t.id!==id);
-  else Object.assign(data.tasks.find(t=>t.id===id),patch);
-  render();
-  try{
-    const args=method==='createTask'?[patch]:method==='deleteTask'?[id]:method==='moveTask'?[id,patch.status,patch.order]:[id,patch];
-    data=await rpc(method,...args);
-    $('#sync').textContent='✓ 同期済み';
-  }catch(e){
-    data=old; $('#sync').textContent='同期エラー';
-    toast('保存できませんでした。'+e.message);
-  }finally{saving=false; render()}
+function write(method,id,patch){
+  if(method==='createTask')patch={...patch,id:newId('t')};
+  const args=method==='createTask'?[patch]:method==='deleteTask'?[id]:method==='moveTask'?[id,patch.status,patch.order]:[id,patch];
+  queue(method,args);render();showSync();flush();
 }
 const parse=s=>s.split(/\r?\n/).filter(v=>v.trim()).map(v=>({done:v.startsWith('[x] '),text:v.replace(/^\[(x| )\] /,'')}));
 const category=name=>data.categories.find(c=>c.name===name);
@@ -224,14 +260,14 @@ function card(t){
   return '<article tabindex="0" data-id="'+esc(t.id)+'"'+(t.status==='完了'?' class="donecard"':'')+'>'+tag(t.category)+'<strong>'+(t.status==='完了'?'<span class="donechk" style="display:inline-block">✓</span>':'<input type="checkbox" aria-label="完了にする">')+'<span>'+esc(t.title)+'</span></strong><div class="bottom">'+badge(t)+'<span>'+progress+'</span></div></article>';
 }
 const isDaily=t=>t.repeat==='毎日';
-const todayChecks=t=>((data.daily||{})[data.today||day()]||{})[t.id]||[];
+const todayChecks=t=>((data.daily||{})[day()]||{})[t.id]||[];
 function dailyBlock(t){
   const items=parse(t.checklist), checked=todayChecks(t);
   const groups={};
   items.forEach(i=>{const m=i.text.match(/^\[(.+?)\]\s*(.*)$/);const g=m?m[1]:'';(groups[g]=groups[g]||[]).push({key:i.text,name:m?m[2]:i.text})});
   const main1=items.filter(i=>/^\[1軍\]/.test(i.text));
   const dots=[...Array(7)].map((_,k)=>{
-    const d=new Date(Date.parse((data.today||day())+'T00:00:00+09:00')-(6-k)*86400000);
+    const d=new Date(Date.parse(day()+'T00:00:00+09:00')-(6-k)*86400000);
     const ds=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(d);
     const got=((data.daily||{})[ds]||{})[t.id]||[];
     const base=main1.length?main1:items, n=base.filter(i=>got.includes(i.text)).length;
@@ -244,16 +280,11 @@ function dailyBlock(t){
       return '<label class="chk'+(on?' done':'')+'"><input type="checkbox" data-item="'+esc(i.key)+'"'+(on?' checked':'')+'><span>'+esc(i.name)+'</span></label>';
     }).join('')).join('')+'<div class="dots" aria-label="直近7日（1軍）">'+dots+'</div></div>';
 }
-async function toggleDaily(id,item,done){
-  epoch++;
-  const d=data.today||day(); data.daily=data.daily||{}; const day0=data.daily[d]=data.daily[d]||{};
-  const list=day0[id]=(day0[id]||[]).filter(x=>x!==item); if(done)list.push(item);
-  render();
-  try{data=await rpc('toggleDaily',id,item,done);$('#sync').textContent='✓ 同期済み'}
-  catch(e){toast('保存できませんでした。'+e.message);refresh()}
+function toggleDaily(id,item,done){
+  queue('toggleDaily',[id,item,done,day()]);render();showSync();flush();
 }
 // 改善リクエストの状況表示
-const stLabel={'受付':'📨 受付済み・対応待ち','対応中':'🔧 Claudeが対応中','完了':'✅ 完了','要確認':'❓ 要確認（返信を見てください）'};
+const stLabel={'送信待ち':'📥 送信待ち（電波が戻ったら自動で送信）','受付':'📨 受付済み・対応待ち','対応中':'🔧 Claudeが対応中','完了':'✅ 完了','要確認':'❓ 要確認（返信を見てください）'};
 const seenGet=()=>{try{return JSON.parse(store.get('td.seen'))||null}catch(e){return null}};
 const seenNow=()=>Object.fromEntries((data.requests||[]).map(r=>[r.id,r.status]));
 function checkRequests(){
@@ -275,7 +306,7 @@ function renderReqs(){
   const order=['受付','対応中','完了'];
   box.innerHTML=(waiting?'<div class="banner">⏳ 対応待ち・対応中のリクエストが <b>'+waiting+'件</b> あります。終わるとこの画面に返信が出ます（開いたままでも自動で更新されます）。</div>':'')+
     reqs.map(r=>{
-      const n=r.status==='要確認'?2:order.indexOf(r.status);
+      const n=r.status==='要確認'?2:r.status==='送信待ち'?-2:order.indexOf(r.status);
       const steps=['送信','受付','対応中',r.status==='要確認'?'要確認':'完了'].map((s,i)=>'<span class="'+(i<=n+1?'on':'')+'">'+s+'</span>').join('›');
       return '<div class="bubble me">'+esc(r.text)+'</div><div class="reqhead"><span class="pill st-'+esc(r.status)+'">'+esc(stLabel[r.status]||r.status)+'</span></div>'+
         '<div class="steps">'+steps+'</div><div class="meta">送信 '+esc(r.at)+(r.updated&&r.updated!==r.at?' ・ 更新 '+esc(r.updated):'')+'</div>'+
@@ -292,9 +323,10 @@ function renderChat(){
   $('#reqForm').onsubmit=async e=>{
     e.preventDefault();const text=e.target.text.value.trim();if(!text)return;
     const btn=e.target.querySelector('button');btn.disabled=true;btn.textContent='送信中…';
-    try{data=await rpc('addRequest',text);e.target.text.value='';toast('✅ 送信しました。受付済みになり、Claudeが対応を始めます');renderReqs();watchRequests()}
-    catch(err){toast('送信できませんでした。'+err.message)}
-    finally{btn.disabled=false;btn.textContent='送信'}
+    queue('addRequest',[text,'r'+Date.now()]);e.target.text.value='';renderReqs();showSync();
+    await flush();
+    toast(outbox.length?'📥 電波が戻ったら自動で送信します（スマホに保存済み）':'✅ 送信しました。受付済みになり、Claudeが対応を始めます');
+    btn.disabled=false;btn.textContent='送信';renderReqs();watchRequests()
   };
 }
 function renderSheet(){
@@ -344,9 +376,9 @@ function render(){
     }).join('')+(done.length?'<div class="donehead">完了タスク&nbsp;<small>'+done.length+'</small></div>'+done.map(row).join(''):'')
       ||'<p>'+(q?'見つかりませんでした':'未完了のタスクはありません')+'</p>';
     // 指で長押し→ドラッグで並べ替え（同じ見出しの中で）
-    if(window.Sortable&&!saving)document.querySelectorAll('.rows').forEach(el=>new Sortable(el,{
+    if(window.Sortable)document.querySelectorAll('.rows').forEach(el=>new Sortable(el,{
       animation:160,delay:250,delayOnTouchOnly:true,touchStartThreshold:6,filter:'input,.donechk',preventOnFilter:false,
-      onStart(){dragging=true;epoch++},
+      onStart(){dragging=true},
       onEnd({item}){
         dragging=false;
         const orderOf=node=>data.tasks.find(t=>t.id===node?.dataset.id)?.order;
@@ -363,9 +395,9 @@ function render(){
     return '<section><h2 style="--dot:'+['#909ab2','#6171f2','#19b68c'][i]+'">'+s+' <small>'+rows.length+'</small></h2><div class="cards" data-status="'+s+'">'+rows.map(card).join('')+'</div><button class="add">＋ タスクを追加</button></section>';
   }).join('');
   main.scrollLeft=scroll;
-  if(window.Sortable&&!saving)document.querySelectorAll('.cards').forEach(el=>new Sortable(el,{
+  if(window.Sortable)document.querySelectorAll('.cards').forEach(el=>new Sortable(el,{
     group:'tasks',animation:160,delay:220,delayOnTouchOnly:true,touchStartThreshold:5,filter:'input,.donechk',preventOnFilter:false,
-    onStart(){dragging=true;epoch++},
+    onStart(){dragging=true},
     onEnd({item,to}){
       dragging=false;
       const orderOf=node=>data.tasks.find(t=>t.id===node?.dataset.id)?.order;
@@ -391,7 +423,6 @@ function links(){
   }
 }
 function edit(task,status=states[0]){
-  if(saving)return toast('保存中です');
   editing=task;
   $('#heading').textContent=task?'タスクを編集':'タスクを追加';
   $('#remove').hidden=!task;
@@ -431,7 +462,6 @@ f.memo.oninput=links;
 $('#fab').onclick=()=>edit();
 main.onclick=e=>{
   if(e.target.closest('.add')){
-    if(saving)return;
     const button=e.target, status=button.previousElementSibling.dataset.status;
     const quick=document.createElement('form');
     quick.innerHTML='<input required placeholder="タスク名" aria-label="タスク名"><select aria-label="分野"></select><div class="flex"><button class="primary">追加</button><button type="button">キャンセル</button></div>';
@@ -467,8 +497,11 @@ for(const v of ['board','list','chat','sheet'])$('#'+v).onclick=()=>{view=v;if(v
 window.addEventListener('focus',refresh);
 document.addEventListener('visibilitychange',refresh);
 window.addEventListener('online',refresh);
-window.addEventListener('offline',()=>$('#sync').textContent='オフライン');
-try{const c=JSON.parse(store.get('td.data'));if(c&&c.tasks){data=c;$('#sync').textContent='更新確認中…';checkRequests()}}catch(e){}
+window.addEventListener('offline',()=>{lastOk=false;showSync()});
+// 送れていない操作があれば、開いている間は少しずつ再送を試す
+setInterval(()=>{if(outbox.length&&!document.hidden)flush()},15000);
+// スマホに保存してある最新データ＋未送信の操作で、電波が無くてもすぐ表示する
+try{const c=JSON.parse(store.get('td.data'));if(c&&c.tasks){data=c;outbox.forEach(op=>applyOp(data,op));$('#sync').textContent='更新確認中…';checkRequests()}}catch(e){}
 if(location.protocol!=='file:'&&(!API||!KEY)){main.innerHTML='<div id="setup"><b>接続設定がありません</b><p>LINEで送った設定用URLをここに貼り付けてください。</p><form id="setupForm" style="display:grid;gap:10px"><input name="u" placeholder="https://sakai-stack.github.io/td-app/#k=…" required><button class="primary">設定する</button></form></div>';
   $('#setupForm').onsubmit=e=>{e.preventDefault();const h=new URLSearchParams((e.target.u.value.split('#')[1]||''));if(h.get('k')&&h.get('u')){store.set('td.k',h.get('k'));store.set('td.u',h.get('u'));location.reload()}else toast('URLが正しくありません')}}
 if('serviceWorker' in navigator&&location.protocol==='https:'){

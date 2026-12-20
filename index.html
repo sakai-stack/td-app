@@ -158,7 +158,16 @@ if(location.protocol==='file:'){
 }
 
 // 接続設定：初回は #k=合言葉&u=APIのURL 付きで開くと保存される
-const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+// iPhoneはアプリ内の保存を消すことがあるので、大事なもの（合言葉・データ・未送信分）は別の保管場所にも控える
+const KEEP=['td.k','td.u','td.data','td.outbox'];
+const backup=(k,v)=>{try{if(KEEP.includes(k)&&window.caches)caches.open('td-keep').then(c=>c.put('/td-keep/'+k,new Response(v))).catch(()=>{})}catch(e){}};
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}backup(k,v)}};
+async function restoreKept(){
+  let n=0;
+  try{const c=await caches.open('td-keep');for(const k of KEEP){if(store.get(k))continue;const r=await c.match('/td-keep/'+k);if(r){const v=await r.text();try{localStorage.setItem(k,v);n++}catch(e){}}}}catch(e){}
+  return n;
+}
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 (()=>{const h=new URLSearchParams(location.hash.slice(1));if(h.get('k')&&h.get('u')){store.set('td.k',h.get('k'));store.set('td.u',h.get('u'))}})();
 const API=store.get('td.u'), KEY=store.get('td.k');
 const cache=d=>store.set('td.data',JSON.stringify(d));
@@ -502,7 +511,13 @@ window.addEventListener('offline',()=>{lastOk=false;showSync()});
 setInterval(()=>{if(outbox.length&&!document.hidden)flush()},15000);
 // スマホに保存してある最新データ＋未送信の操作で、電波が無くてもすぐ表示する
 try{const c=JSON.parse(store.get('td.data'));if(c&&c.tasks){data=c;outbox.forEach(op=>applyOp(data,op));$('#sync').textContent='更新確認中…';checkRequests()}}catch(e){}
-if(location.protocol!=='file:'&&(!API||!KEY)){main.innerHTML='<div id="setup"><b>接続設定がありません</b><p>LINEで送った設定用URLをここに貼り付けてください。</p><form id="setupForm" style="display:grid;gap:10px"><input name="u" placeholder="https://sakai-stack.github.io/td-app/#k=…" required><button class="primary">設定する</button></form></div>';
+const needSetup=location.protocol!=='file:'&&(!API||!KEY);
+// 合言葉が消えていたら、控えから戻して開き直す
+if(needSetup&&window.caches&&!sessionStorage.getItem('td.restored'))restoreKept().then(n=>{if(n){try{sessionStorage.setItem('td.restored','1')}catch(e){}location.reload()}});
+else if(API&&KEY&&!store.get('td.data'))restoreKept().then(n=>{if(n)location.reload()});
+// 控えを最新にしておく（前の版から使っている人向け）
+KEEP.forEach(k=>{const v=store.get(k);if(v)backup(k,v)});
+if(needSetup){main.innerHTML='<div id="setup"><b>接続設定がありません</b><p>LINEで送った設定用URLをここに貼り付けてください。</p><form id="setupForm" style="display:grid;gap:10px"><input name="u" placeholder="https://sakai-stack.github.io/td-app/#k=…" required><button class="primary">設定する</button></form></div>';
   $('#setupForm').onsubmit=e=>{e.preventDefault();const h=new URLSearchParams((e.target.u.value.split('#')[1]||''));if(h.get('k')&&h.get('u')){store.set('td.k',h.get('k'));store.set('td.u',h.get('u'));location.reload()}else toast('URLが正しくありません')}}
 if('serviceWorker' in navigator&&location.protocol==='https:'){
   // 新しい画面が公開されたら、開いた時に自動で切り替える（1回だけ再読み込み）
